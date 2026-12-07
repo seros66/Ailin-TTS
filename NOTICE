@@ -1,0 +1,40 @@
+Ailin (آیلین) — Bilingual Persian & English Offline TTS
+Copyright (C) 2026 seros shekari (سیروس شکاری)
+
+This repository is licensed under the GNU General Public License v3.0 (see LICENSE).
+
+===============================================================================
+THIRD-PARTY ATTRIBUTIONS & NOTICES
+===============================================================================
+
+1. tiny-ava / tiny-ava-v2 Neural Speech Synthesis Architecture & Weights
+   - Author / Organization: Mehdi Allahyari / OncillaAI
+   - Model weights (`tiny-ava-v2.onnx`): Creative Commons Attribution 4.0
+     International (CC BY 4.0). You must retain attribution to the original
+     author when redistributing or adapting the weights.
+   - Reference inference code & phoneme schema: Apache License 2.0.
+
+2. persian-g2p-tiny (Persian Grapheme-to-Phoneme Transformer)
+   - Files: `g2p_encoder.onnx`, `g2p_decoder.onnx`
+   - License: MIT License.
+
+3. eSpeak NG 1.52.0
+   - Used for live offline English IPA phonemization (`en-us` `en_dict` +
+     `phontab`/`phonindex`/`phondata`/`intonations` compiled into
+     `ailin2_espeak.dll` on Windows and `libailin2_native.so` on Android)
+     as well as upstream Persian dictionary & emoji data (`fa_list`,
+     `fa_emoji` contributed by Shadyar Khodayari).
+   - Authors: Jonathan Duddington, Reece H. Dunn, and eSpeak NG contributors.
+   - License: GNU General Public License v3.0 (GPLv3).
+
+4. ONNX Runtime
+   - Copyright (c) Microsoft Corporation.
+   - License: MIT License.
+
+5. Python 3.11 Embedded Runtime (Windows SAPI 5 runtime)
+   - Copyright (c) Python Software Foundation.
+   - License: Python Software Foundation License v2.
+
+6. AndroidX, Jetpack Compose & Material 3 (Android application)
+   - Copyright (c) The Android Open Source Project.
+   - License: Apache License 2.0.

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">آیلین ۲</string>
+    <string name="tts_engine_name">آیلین ۲ (فارسی و انگلیسی)</string>
+    <string name="share_read_label">خواندن با آیلین ۲</string>
+</resources>

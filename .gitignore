@@ -1,0 +1,39 @@
+# Build & Compiler Artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.o
+*.obj
+*.a
+*.lib
+*.exp
+*.pdb
+*.tmp
+*.log
+
+# Windows SAPI5 build outputs
+windows-sapi5/build/
+windows-sapi5/dist/
+
+# NVDA add-on packaged archive
+*.nvda-addon
+
+# Android Studio / Gradle local artifacts
+android/.gradle/
+android/.kotlin/
+android/.idea/
+android/local.properties
+android/build/
+android/app/build/
+android/app/.cxx/
+*.iml
+
+# Prebuilt release installers / APKs (upload these to GitHub Releases; keep Git repo lightweight)
+releases/*.exe
+releases/*.apk
+releases/*.nvda-addon
+releases/*.sha256
+
+# OS / Editor
+.DS_Store
+Thumbs.db
