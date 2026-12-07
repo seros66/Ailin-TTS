@@ -5,7 +5,7 @@
 - **افزونه NVDA** — بسته `ailin-1.0.0.nvda-addon` با خروجی استریوی ۲۴ کیلوهرتز و واژه‌نامه اختصاصی
 - **اندروید (TalkBack + اپلیکیشن روخوانی)** — فایل `Ailin-1.0.0-android.apk` برای استفاده در TalkBack و روخوانی متن
 
-**طراحی، پیاده‌سازی و توسعه:** سیروس شکاری (**seros shekari**)  
+**طراحی، پیاده‌سازی و توسعه:** سیروس شکاری  
 **کانال تلگرام:** [@BartarinhaB](https://t.me/BartarinhaB)  
 **صفحه گیت‌هاب:** [https://github.com/seros66/Ailin-TTS](https://github.com/seros66/Ailin-TTS)
 
@@ -75,7 +75,7 @@ cd android
 
 ## English Summary & Credits
 
-**Ailin (Ailin TTS)** is an offline bilingual Persian & English neural TTS engine developed by **seros shekari (سیروس شکاری)**, built for **Windows (64-bit SAPI 5)**, **NVDA Screen Reader**, and **Android (TalkBack)** with Voice #5 (*Trio Pro Velvet*), live **eSpeak NG 1.52.0** English G2P, 24 kHz stereo C++ DSP mastering, and accurate banking-number normalization.
+**Ailin (Ailin TTS)** is an offline bilingual Persian & English neural TTS engine developed by **seros shekari**, built for **Windows (64-bit SAPI 5)**, **NVDA Screen Reader**, and **Android (TalkBack)** with Voice #5 (*Trio Pro Velvet*), live **eSpeak NG 1.52.0** English G2P, 24 kHz stereo C++ DSP mastering, and accurate banking-number normalization.
 
 ### Upstream Attribution & Licenses
 - **tiny-ava** (`tiny-ava-v2.onnx` model weights & architecture) by **Mehdi Allahyari / OncillaAI** — Weights under **CC BY 4.0** (attribution retained), reference code under **Apache-2.0**.

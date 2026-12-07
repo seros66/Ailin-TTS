@@ -1,6 +1,6 @@
 # Third-Party Components & Licenses
 
-**Ailin (آیلین)** combines original DSP, SAPI 5, NVDA, and Android engineering by **seros shekari (سیروس شکاری)** with the following third-party open-source components:
+**Ailin (آیلین)** combines original DSP, SAPI 5, NVDA, and Android engineering by **seros shekari** with the following third-party open-source components:
 
 | Component | Role in Ailin | Author / Upstream | License |
 |---|---|---|---|
