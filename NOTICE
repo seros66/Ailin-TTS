@@ -1,18 +1,27 @@
 Ailin (آیلین) — Bilingual Persian & English Offline TTS
-Copyright (C) 2026 seros shekari
+Copyright (C) 2026 seros shekari (سیروس شکاری)
 
 This repository is licensed under the GNU General Public License v3.0 (see LICENSE).
 
 ===============================================================================
-THIRD-PARTY ATTRIBUTIONS & NOTICES
+THIRD-PARTY ATTRIBUTIONS, DERIVATIVE WEIGHTS & LICENSES
 ===============================================================================
 
 1. tiny-ava / tiny-ava-v2 Neural Speech Synthesis Architecture & Weights
    - Author / Organization: Mehdi Allahyari / OncillaAI
+   - Upstream Repository: https://github.com/mallahyari/tiny-ava
    - Model weights (`tiny-ava-v2.onnx`): Creative Commons Attribution 4.0
      International (CC BY 4.0). You must retain attribution to the original
      author when redistributing or adapting the weights.
    - Reference inference code & phoneme schema: Apache License 2.0.
+   - Notice of Derivative Modification (v1.2.0):
+     `tiny-ava-v2.onnx` in v1.2.0 retains the original upstream neural acoustic
+     and vocoder weights under CC BY 4.0 and extends the internal speaker
+     embedding table from 7 slots (`0..6`) to 9 slots (`0..8`) strictly via
+     mathematical weighted vector blending of existing `tiny-ava-v2.onnx`
+     speaker embeddings (`slots 0, 2, 3`), authored by seros shekari to power
+     Voices 1–5 («آیلین یک» تا «آیلین پنج») without adding any external
+     proprietary or unattributed neural weights.
 
 2. persian-g2p-tiny (Persian Grapheme-to-Phoneme Transformer)
    - Files: `g2p_encoder.onnx`, `g2p_decoder.onnx`
@@ -24,16 +33,18 @@ THIRD-PARTY ATTRIBUTIONS & NOTICES
      `ailin2_espeak.dll` on Windows and `libailin2_native.so` on Android)
      as well as upstream Persian dictionary & emoji data (`fa_list`,
      `fa_emoji` contributed by Shadyar Khodayari).
+   - Extended in v1.2.0 with curated Persian financial/bourse lexicon terms
+     and 489 English tech/UI/brand IPA entries authored by seros shekari.
    - Authors: Jonathan Duddington, Reece H. Dunn, and eSpeak NG contributors.
    - License: GNU General Public License v3.0 (GPLv3).
 
-4. ONNX Runtime
+4. ONNX Runtime (v1.22.0)
    - Copyright (c) Microsoft Corporation.
    - License: MIT License.
 
-5. Python 3.11 Embedded Runtime (Windows SAPI 5 runtime)
+5. Python 3.11.9 Embeddable Runtime (Windows SAPI 5 runtime)
    - Copyright (c) Python Software Foundation.
-   - License: Python Software Foundation License v2.
+   - License: Python Software Foundation License v2.0.
 
 6. AndroidX, Jetpack Compose & Material 3 (Android application)
    - Copyright (c) The Android Open Source Project.

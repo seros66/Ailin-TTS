@@ -1,68 +1,55 @@
 # آیلین تی‌تی‌اس (Ailin TTS) — موتور تبدیل متن به گفتار فارسی و انگلیسی
 
-موتور گفتار عصبی **دوزبانه (فارسی و انگلیسی)، کاملاً آفلاین و متن‌باز** با صدای **Trio Pro Velvet (اسلات ۴ فارسی و اسلات ۵ انگلیسی)** برای سه پلتفرم:
-- **ویندوز ۶۴ بیتی فقط (`Windows x64` — SAPI 5):** نصب‌کننده `Ailin-Sapi5-Setup.exe` (قابل استفاده در نرم‌افزارهای ۶۴ بیتی SAPI 5 مانند JAWS؛ نصب ایمن بدون بستن NVDA)
-- **افزونه NVDA (فقط مخصوص NVDA):** بسته `ailin-1.0.0.nvda-addon` با خروجی استریوی ۲۴ کیلوهرتز و واژه‌نامه اختصاصی
-- **اندروید (نسخه جامع شامل هر دو معماری `arm64-v8a` و `armeabi-v7a`):** فایل `Ailin-1.0.0-android.apk` برای TalkBack و روخوانی متن (اندروید ۸ به بالا)
+موتور گفتار عصبی **دوزبانه (فارسی و انگلیسی)، کاملاً آفلاین و متن‌باز** با **۵ صدای متمایز («آیلین یک» تا «آیلین پنج»)** و خروجی استریوی ۲۴ کیلوهرتز برای سه پلتفرم:
+- **اندروید (نسخه جامع `arm64-v8a` و `armeabi-v7a`):** فایل `Ailin-1.2.0-android.apk` (اندروید ۸ به بالا)
+- **افزونه اختصاصی NVDA:** بسته `ailin-1.2.0.nvda-addon` برای NVDA نسخه‌های `2024.1` تا `2026.x`
+- **ویندوز ۶۴ بیتی (SAPI 5):** نصب‌کننده `Ailin-Sapi5-Setup.exe` (سازگار با نریتور ویندوز ۱۰ و ۱۱، JAWS و برنامه‌های ۶۴ بیتی SAPI 5)
 
 **طراحی، پیاده‌سازی و توسعه:** سیروس شکاری (seros shekari)  
 **کانال تلگرام:** [@BartarinhaB](https://t.me/BartarinhaB)  
-**صفحه گیت‌هاب:** [https://github.com/seros66/Ailin-TTS](https://github.com/seros66/Ailin-TTS)
+**صفحه گیت‌هاب:** [https://github.com/seros66/Ailin-TTS](https://github.com/seros66/Ailin-TTS)  
+**فروشگاه اپلیکیشن دسترس‌پذیر:** [Git Store](https://github.com/seros66/GitStore)
 
 ---
 
-## ویژگی‌های کلیدی آیلین
+## تغییرات و قابلیت‌های جدید در نسخه `v1.2.0`
 
-- **صدای یکپارچه فارسی و انگلیسی (Voice #5 — Trio Pro Velvet):**
-  - فارسی با اسلات ۴ (`-0.3 st`، بازه لحن `1.06`) و انگلیسی با اسلات ۵ (`-2.55 st`، بازه لحن `0.86`) روی مدل **FP32 (`tiny-ava-v2.onnx`)** تا انتهای کلمات انگلیسی با لحن و فرکانس متن فارسی هماهنگ و پیوسته شنیده شود.
-- **موتور تلفظ انگلیسی زنده `eSpeak NG 1.52.0`:**
-  - روی ویندوز از طریق `ailin2_espeak.dll` و روی اندروید به صورت کتابخانه بومی C/C++ (`libailin2_native.so`) برای تلفظ دقیق واژگان انگلیسی و کلمات تمام‌بزرگ (مانند `SAVE`، `CANCEL`) در کنار حالت هجی و حروف تایپی.
-- **پردازش صوتی استودیویی C++ و خروجی استریوی ۲۴ کیلوهرتز:**
-  - فیلتر Wiener de-hiss، هم‌ترازی طیف انگلیسی با فارسی، و استریوساز بدون اکو (Zero-Echo All-Pass Stereo).
-- **اصلاح جامع اعداد بانکی و مبالغ میلیونی:**
-  - خواندن دقیق ارقام با جداکننده انگلیسی (`2,000,000`)، ممیز فارسی (`۵۰٬۰۰۰٬۰۰۰`)، ویرگول فارسی (`۲،۰۰۰،۰۰۰`)، نقطه (`2.000.000`)، اعشار (`50,000,000.05`) و حالت چسبیده به واحد پول (`50,000,000ریال` ← *پنجاه میلیون ریال*).
-- **نصب ایمن در ویندوز (SAPI 5) بدون قطع کردن NVDA:**
-  - فایل‌های در حال استفاده در رم از طریق Rename-Aside جابه‌جا می‌شوند و هیچ نیازی به بستن صفحه‌خوان `nvda.exe` یا ریستارت اجباری نیست.
+- **پنج صدای یکپارچه فارسی و انگلیسی («آیلین یک» تا «آیلین پنج»):**
+  - پشتیبانی از هر ۵ صدا در اندروید، افزونه NVDA و SAPI 5 ویندوز، با هم‌ترازی یکسان لحن و فرکانس بین گفتار فارسی و انگلیسی روی مدل ۹اسلوتی `tiny-ava-v2.onnx`.
+  - اصلاح نام نمایشی محصول در تمام بخش‌های اندروید، NVDA و SAPI 5 به **`آیلین` / `Ailin`** (حذف کامل عنوان قدیمی «آیلین دو» / `Ailin 2` و نام‌های قبلی از متن‌های تست و رابط کاربری).
+- **رفع کامل بریده‌شدن پایان جملات (مانند کلمه «است»):**
+  - رفع تخلیه‌نشدن بافر سخت‌افزاری `AudioTrack` در اندروید، افزودن ۸۰ میلی‌ثانیه بافر سکوت پایانی در تمام پلتفرم‌ها و اصلاح آستانه‌های گیت و حاشیه پایانی در `C++ DSP`.
+- **تلفظ دقیق علائم مالی، بازار بورس و ارقام بانکی:**
+  - تشخیص و تلفظ دقیق **`+`، `-`، `−` (یونیکد) و `±`** در درصدها و اعداد مالی (مانند `+3.5%`، `-2.4%`، `٪-۲.۵`، `2.5%-`، `(-1.25%)`، `+$150`، `-$50.25`، `فولاد+۲/۴٪` و `BTC-2.5%`)، همراه با حذف علائم نامرئی جهت‌دهی متن (BiDi) و افزودن واژگان تخصصی بورس به دیکشنری سریع فارسی.
+  - پشتیبانی کامل از شماره‌های موبایل و ثابت ایران، کدهای با صفر ابتدایی (`005`)، مبالغ میلیونی و ایمیل/دامنه‌ها.
+- **ارتقای دیکشنری انگلیسی (`eSpeak NG 1.52.0` + ۴۸۹ واژه اختصاصی):**
+  - تلفظ دقیق کلمات تمام‌بزرگ (مانند `SAVE`، `CANCEL`)، مخفف‌ها و ترکیب‌های حرف و عدد (مانند `5G`، `A16`، `X7`)، آپاستروف میانی (`don't`، `Google's`) و برندها/اپلیکیشن‌ها بدون افت سرعت.
+- **بازطراحی رابط کاربری اندروید (کم‌سوایپ و دسترسی‌پذیری سریع):**
+  - جایگزینی انتخاب ۵ صدا با **کامبوباکس یک‌لمسی** و دکمه اختصاصی پخش نمونه در صفحه اصلی (بدون پخش خودکار هنگام جابه‌جایی گزینه)، انتقال «ذخیره WAV» به منوی سه‌نقطه بالا، صفحه خطی و تمیز تنظیمات بدون کارت‌های شلوغ، و حذف شماره موبایل تستی از صفحه اصلی.
+- **ارتقای SAPI 5 برای نریتور ویندوز ۱۰ و ۱۱:**
+  - پشتیبانی کامل از رویدادهای `SPVA_Bookmark` (`SPEI_TTS_BOOKMARK`)، مکث‌های `SPVA_Silence`، پرش جملات (`SPVES_SKIP`)، زبان استاندارد `409;429`، و مدیریت دسترسی بین‌پردازه‌ای (`Security Descriptor`) برای کارکرد روان با `Narrator.exe` در ویندوز ۱۰ و ۱۱.
 
 ---
 
-## دانلود و جزئیات معماری فایل‌ها (بخش GitHub Releases)
+## دانلود از بخش Releases و جزئیات فایل‌ها
 
-فایل‌های آماده نصب در بخش [**Releases**](https://github.com/seros66/Ailin-TTS/releases) قرار دارند:
+آرشیو و نسخه‌های رسمی در [**GitHub Releases**](https://github.com/seros66/Ailin-TTS/releases) قرار دارند:
 
-| پلتفرم | نام فایل در Releases | معماری / پیش‌نیاز پشتیبانی‌شده |
+| پلتفرم | نام فایل در Releases (`v1.2.0`) | معماری / پیش‌نیاز پشتیبانی‌شده |
 |---|---|---|
-| **ویندوز (SAPI 5)** | `Ailin-Sapi5-Setup.exe` | **فقط ویندوز ۶۴ بیتی (`x64`)** — ثبت صدای کلاسیک Desktop SAPI 5 |
-| **صفحه‌خوان NVDA** | `ailin-1.0.0.nvda-addon` | **فقط برای NVDA** (نسخه‌های `2024.1` به بالا تا `2026.x`) — شامل موتورهای x86 و x64 |
-| **اندروید (TalkBack)** | `Ailin-1.0.0-android.apk` | **یک فایل جامع (Universal APK) شامل هر دو معماری ۶۴ بیتی `arm64-v8a` و ۳۲ بیتی `armeabi-v7a`** (اندروید ۸ به بالا) |
+| **اندروید** | `Ailin-1.2.0-android.apk` | **فایل جامع (`arm64-v8a` و `armeabi-v7a`)** — اندروید ۸.۰ به بالا (`API 26+`) |
+| **افزونه NVDA** | `ailin-1.2.0.nvda-addon` | **فقط برای NVDA** (`2024.1` تا `2026.x`) — شامل موتورهای x86 و x64 |
+| **ویندوز (SAPI 5)** | `Ailin-Sapi5-Setup.exe` | **فقط ویندوز ۶۴ بیتی (`x64`)** — ویندوز ۱۰ و ۱۱ (نریتور، JAWS و SAPI 5) |
 
 ---
 
-## راهنمای انتخاب و استفاده در صفحه‌خوان‌ها (فارسی)
+## شفاف‌سازی قانونی مدل‌ها، کتابخانه‌ها و مجوزها
 
-### ۱. افزونه اختصاصی NVDA (`ailin-1.0.0.nvda-addon`) — فقط مخصوص NVDA
-این افزونه **فقط برای صفحه‌خوان NVDA** است و در JAWS یا Narrator کار نمی‌کند:
-1. فایل `ailin-1.0.0.nvda-addon` را اجرا کنید (یا در NVDA بروید به **NVDA Menu (`Insert + N`) ← Tools ← Manage add-ons ← Install**)، نصب را تایید کرده و NVDA را ریستارت کنید.
-2. برای انتخاب صدا، کلید **`Insert + Ctrl + S`** را بزنید (یا از منوی **NVDA ← Preferences ← Settings ← Speech ← Change Synthesizer**) موتور **`Ailin 2 (آیلین دو - فارسی و انگلیسی)`** را انتخاب و `Enter` بزنید.
-3. برای تنظیم شکلک‌ها، فیلتر صدا، سرعت و مدیریت واژه‌نامه تلفظ: از منوی **NVDA (`Insert + N`) ← Tools** گزینه‌های **`تنظیمات آیلین دو...`** یا **`واژه‌نامه تلفظ آیلین دو...`** را باز کنید.
-
-### ۲. نسخه ویندوز SAPI 5 ۶۴ بیتی (`Ailin-Sapi5-Setup.exe`)
-پس از نصب، موتور با نام **`Ailin 2 (Persian & English)`** (در محیط فارسی: `آیلین دو (فارسی و انگلیسی)`) به عنوان صدای **۶۴ بیتی Desktop SAPI 5** در ویندوز ثبت می‌شود:
-
-* **انتخاب در JAWS (نسخه ۶۴ بیتی):**
-  1. کلید **`Insert + J`** را برای منوی JAWS بزنید و بروید به **Options ← Voices ← Voice Adjustment** (یا میانبر **`Insert + Ctrl + S`** برای انتخاب Voice Profile).
-  2. در قسمت پروفایل/سینتی‌سایزر گزینه **`SAPI 5`** (یا **Microsoft Speech API (SAPI 5)**) را انتخاب کنید.
-  3. در بخش نام صدا (**Person**)، صدای **`Ailin 2 (Persian & English)`** را انتخاب و تنظیمات را ذخیره (`Apply` / `OK`) کنید.
-* **انتخاب در NVDA از طریق SAPI 5:**
-  * در کل برای NVDA همان **افزونه اختصاصی** (گزینه ۱ بالا) بسیار سریع‌تر، استریو و دارای پنل تنظیمات و واژه‌نامه است.
-  * با این حال در **نسخه‌های ۶۴ بیتی NVDA** (مانند NVDA 2026+)، اگر **`Insert + Ctrl + S`** را بزنید و **`Microsoft Speech API version 5 (SAPI 5)`** را انتخاب کنید، از لیست صداها (`Insert + Ctrl + V` یا تنظیمات Speech) می‌توانید صدای **`Ailin 2 (Persian & English)`** را هم برگزینید. *(نکته: در نسخه‌های ۳۲ بیتی قدیمی‌تر NVDA، درایور SAPI 5 فقط صداهای ۳۲ بیتی را می‌بیند؛ بنابراین روی NVDA حتماً از افزونه `ailin-1.0.0.nvda-addon` استفاده کنید.)*
-* **نکته مهم درباره Windows Narrator (راوی ویندوز):**
-  * راوی ویندوز ۱۰ و ۱۱ (`Win + Ctrl + Enter`) در بخش انتخاب صدا (`Win + Ctrl + N` ← `Choose a voice`) به‌طور پیش‌فرض عمدتاً صداهای جدید **OneCore** ویندوز را فهرست می‌کند، نه صداهای کلاسیک **Desktop SAPI 5**.
-  * این بسته صدای کلاسیک **Desktop SAPI 5** را نصب می‌کند؛ بنابراین در پنجره کلاسیک **Speech Properties ویندوز** (`Win + R` ← تایپ `control speech` ← بخش Text to Speech)، در **JAWS** و برنامه‌های SAPI 5 ۶۴ بیتی قابل انتخاب است، اما در تنظیمات جدید OneCore ویندوز برای Narrator به‌صورت پیش‌فرض نمایش داده نمی‌شود. برای کار روزمره روی ویندوز، استفاده از **افزونه NVDA** یا **JAWS با SAPI 5** توصیه می‌شود.
-
-### ۳. نسخه اندروید (`Ailin-1.0.0-android.apk`)
-* فایل را روی گوشی نصب کنید (خودش هر دو معماری **۶۴ بیتی `arm64-v8a`** و **۳۲ بیتی `armeabi-v7a`** را دارد).
-* در گوشی وارد **Settings ← Accessibility ← Text-to-speech output ← Preferred engine** شوید و موتور **آیلین** را انتخاب کنید تا TalkBack و برنامه‌های کتاب‌خوان از آن استفاده کنند.
+تمام کدهای اصلی پروژه تحت مجوز **GNU GPL v3.0** منتشر شده‌اند ([`LICENSE`](LICENSE)). برای رعایت کامل قوانین متن‌باز، منبع و مجوز تمام اجزای مورد استفاده (و تغییرات نسخه `v1.2.0`) در [`NOTICE`](NOTICE) و [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) قید شده‌اند:
+1. **مدل عصبی `tiny-ava-v2.onnx`:** اثر **مهدی اللهیاری / OncillaAI** تحت مجوز **CC BY 4.0**. در نسخه `v1.2.0` هیچ وزن خارجی جدیدی از شخص ثالث اضافه نشده است؛ اسلات‌های جدید صداهای ۴ و ۵ (`slots 7, 8`) صرفاً از ترکیب برداری خطیِ امبدینگ‌های موجود در خود `tiny-ava-v2.onnx` (`slots 0, 2, 3`) ایجاد شده‌اند.
+2. **مدل G2P فارسی `persian-g2p-tiny` (`g2p_encoder.onnx`, `g2p_decoder.onnx`):** تحت مجوز **MIT**.
+3. **موتور `eSpeak NG 1.52.0` و جداول اولیه فارسی (`fa_list`, `fa_emoji` اثر شادیار خدایاری):** تحت مجوز **GNU GPL v3.0** (همراه با واژگان تکمیلی مالی/انگلیسی تالیف سیروس شکاری).
+4. **ONNX Runtime 1.22.0 (مایکروسافت):** تحت مجوز **MIT**، **AndroidX / Jetpack Compose / Material 3:** تحت **Apache-2.0**، و **CPython 3.11.9 Embeddable:** تحت **PSF-2.0**.
 
 ---
 
@@ -70,81 +57,33 @@
 
 ```text
 Ailin-TTS/
-├── README.md                  # راهنمای فارسی و انگلیسی پروژه
+├── README.md                  # راهنمای کامل فارسی و انگلیسی پروژه
 ├── LICENSE                    # متن کامل مجوز GNU GPL v3.0
 ├── NOTICE                     # اعلان حق نشر و منبع‌دهی اجزای ثالث
-├── THIRD_PARTY_LICENSES.md    # جزئیات مجوزهای پروژه و کتابخانه‌ها
-├── windows-sapi5/             # سورس C++ / Python و اسکریپت Inno Setup نسخه ویندوز SAPI 5
-├── nvda-addon/                # سورس کامل افزونه آیلین برای NVDA + اسکریپت بسته‌بندی
+├── THIRD_PARTY_LICENSES.md    # جدول کامل مجوزهای پروژه و کتابخانه‌ها
+├── build_windows.ps1          # اسکریپت بیلد یکپارچه ویندوز (C++ + NVDA + SAPI5)
 ├── android/                   # پروژه کامل Android (Kotlin + Jetpack Compose + NDK C++/CMake)
-└── releases/                  # چک‌سام انتشار (بسته‌های آماده نصب در بخش GitHub Releases قرار دارند)
+├── nvda-addon/                # سورس کامل افزونه آیلین برای NVDA + build_addon.py
+├── sapi5/                     # سورس C++ / Python و اسکریپت Inno Setup نسخه ویندوز SAPI 5
+├── tests/                     # تست‌های واحد و سنتز زنده ویندوز
+└── releases/                  # چک‌سام انتشار (SHA256SUMS.txt؛ فایل‌های نصبی در Releases گیت‌هاب)
 ```
 
 ---
 
-## راهنمای ساخت از سورس (Build from Source)
+## English Documentation
 
-### 1. افزونه NVDA
-```powershell
-python nvda-addon/build_addon.py
-```
+**Ailin (Ailin TTS)** is an offline bilingual Persian & English neural Text-to-Speech engine developed by **seros shekari (سیروس شکاری)** for **Android**, **NVDA Screen Reader**, and **Windows 64-bit SAPI 5** (Windows 10 & Windows 11 Narrator / JAWS).
 
-### 2. نسخه اندروید (Android APK + Native C++)
-پیش‌نیازها: JDK 17، Android SDK (API 36)، NDK `27.2.12479018` و CMake `3.22.1`.
-```powershell
-cd android
-"sdk.dir=D\:/Android/Sdk" | Out-File -Encoding ascii local.properties
-.\gradlew.bat testDebugUnitTest assembleRelease --no-daemon
-```
-فایل APK در `android/app/build/outputs/apk/release/app-release.apk` تولید می‌شود.
+### What's New in `v1.2.0`
+- **5 Selectable Bilingual Voices (`آیلین یک` – `آیلین پنج`)** across Android, NVDA, and SAPI 5, unified under clean **Ailin / آیلین** branding.
+- **No End-of-Sentence Clipping:** Fixed Android `AudioTrack` drain before teardown, expanded C++ end-of-utterance pause/edge guards, and added an 80 ms clean trailing margin.
+- **Financial & Bourse Sign Normalization:** Accurate Persian reading of `+`, `-`, `−`, `±`, RTL percentages (`٪-۲.۵`), trailing signs (`2.5%-`), signed `$` currency, BiDi control stripping, and bourse lexicon terms.
+- **English Dictionary & Smart Tokenization:** Embedded live **eSpeak NG 1.52.0** backed by a 489-word UI/tech/brand dictionary, ALL-CAPS UI preservation, mixed alphanumeric splitting (`5G`, `A16`), and internal apostrophes.
+- **Accessible Low-Swipe Android UI:** Main-screen voice combo box + dedicated sample play button (no auto-play on change), streamlined top menu, flat Settings list, and clean Dictionary/About screens.
+- **Windows 11 Narrator Compatibility:** Updated SAPI 5 COM engine with `SPVA_Bookmark` (`SPEI_TTS_BOOKMARK`), `SPVA_Silence`, `SPVES_SKIP`, `Language = 409;429`, and cross-integrity security descriptor for `Narrator.exe`.
 
-### 3. نسخه ویندوز (SAPI 5 + Inno Setup)
-کامپایلر MinGW-w64 (`g++`) برای ساخت DLL/EXEهای C++ و Inno Setup 6 (`ISCC.exe`) برای ساخت نصب‌کننده استفاده می‌شود. سورس‌های بومی در `windows-sapi5/src/` و اسکریپت نصاب در `windows-sapi5/ailin2_sapi5.iss` قرار دارد.
-
----
-
-## English Documentation & Screen Reader Guide
-
-**Ailin (Ailin TTS)** is an offline bilingual Persian & English neural TTS engine developed by **seros shekari**, built for **Windows (64-bit SAPI 5)**, **NVDA Screen Reader**, and **Android (TalkBack)** featuring Voice #5 (*Trio Pro Velvet*: FP32 `tiny-ava-v2.onnx`, slot 4 Persian `-0.3 st` / `1.06` range, slot 5 English `-2.55 st` / `0.86` range), live **eSpeak NG 1.52.0** English G2P, 24 kHz stereo C++ DSP mastering, and accurate banking-number normalization.
-
-### Release Downloads & Supported Architectures
-
-Download installers from [**GitHub Releases**](https://github.com/seros66/Ailin-TTS/releases):
-
-| Platform | Release File | Architecture & Compatibility |
-|---|---|---|
-| **Windows (SAPI 5)** | `Ailin-Sapi5-Setup.exe` | **64-bit Windows (`x64`) only** — Desktop SAPI 5 voice engine (`Ailin 2 (Persian & English)`) |
-| **NVDA Add-on** | `ailin-1.0.0.nvda-addon` | **NVDA only** (`2024.1` through `2026.x`) — includes both x86 and x64 ONNX runtimes |
-| **Android (TalkBack)** | `Ailin-1.0.0-android.apk` | **Single Universal APK bundling both 64-bit (`arm64-v8a`) and 32-bit (`armeabi-v7a`)** native libraries (Android 8.0+ / API 26+) |
-
-### How to Select & Use Ailin in Screen Readers
-
-#### 1. NVDA Add-on (`ailin-1.0.0.nvda-addon`) — NVDA Only
-The add-on works **exclusively in NVDA** (for JAWS or desktop SAPI 5 apps, use the Windows SAPI 5 installer below):
-1. Open `ailin-1.0.0.nvda-addon` (or go to **NVDA Menu (`Insert + N`) -> Tools -> Manage add-ons -> Install**), confirm installation, and restart NVDA.
-2. Press **`Insert + Ctrl + S`** (or open **NVDA -> Preferences -> Settings -> Speech -> Change Synthesizer**) and select **`Ailin 2 (آیلین دو - فارسی و انگلیسی)`**.
-3. Open **NVDA Menu (`Insert + N`) -> Tools** to access **Ailin Settings** (emojis, studio filter, number conversion) and **Ailin Dictionary** (custom Persian/English pronunciation rules).
-
-#### 2. Windows 64-bit SAPI 5 Installer (`Ailin-Sapi5-Setup.exe`)
-This installer registers **`Ailin 2 (Persian & English)`** as a **64-bit Desktop SAPI 5** voice (safe install/upgrade without closing running `nvda.exe`):
-- **In JAWS (64-bit):**
-  1. Open JAWS (`Insert + J`) -> **Options -> Voices -> Voice Adjustment** (or press **`Insert + Ctrl + S`** to switch Voice Profile).
-  2. Select **`SAPI 5`** (**Microsoft Speech API**) as the synthesizer/profile.
-  3. Under **Person / Voice Name**, select **`Ailin 2 (Persian & English)`** and save.
-- **In NVDA (via SAPI 5):**
-  - On **NVDA**, the native add-on (`ailin-1.0.0.nvda-addon`) is strongly recommended because it offers 24 kHz stereo DSP, per-voice settings, and works on both 32-bit and 64-bit NVDA builds.
-  - On **64-bit NVDA builds (e.g. NVDA 2026+)**, you can also press **`Insert + Ctrl + S`**, choose **`Microsoft Speech API version 5`**, and pick **`Ailin 2 (Persian & English)`** as the voice. *(Legacy 32-bit NVDA builds enumerate 32-bit SAPI 5 voices only and will not list this x64 SAPI 5 engine — use the NVDA add-on instead.)*
-- **Note on Windows Narrator:**
-  - Windows 10/11 **Narrator** (`Win + Ctrl + Enter`, settings via `Win + Ctrl + N`) primarily enumerates modern **OneCore** (`Speech_OneCore`) voices in its Settings voice dropdown rather than classic **Desktop SAPI 5** (`Speech`) tokens.
-  - Because this package registers a classic **Desktop SAPI 5** voice, it appears in classic **Windows Speech Properties** (`Win + R` -> `control speech`), **JAWS**, and 64-bit SAPI 5 applications, rather than Narrator's OneCore-only voice dropdown. For daily Windows accessibility, use the **NVDA Add-on** or **JAWS with SAPI 5**.
-
-#### 3. Android (`Ailin-1.0.0-android.apk`)
-- Install `Ailin-1.0.0-android.apk` (works on both **`arm64-v8a`** and **`armeabi-v7a`** devices).
-- Go to **Settings -> Accessibility -> Text-to-speech output -> Preferred engine** and select **Ailin (آیلین)** for TalkBack and Android TTS apps.
-
-### Upstream Attribution & Licenses
-- **tiny-ava** (`tiny-ava-v2.onnx` model weights & architecture) by **Mehdi Allahyari / OncillaAI** — Weights under **CC BY 4.0** (attribution retained), reference code under **Apache-2.0**.
-- **persian-g2p-tiny** (`g2p_encoder.onnx`, `g2p_decoder.onnx`) — **MIT License**.
-- **eSpeak NG 1.52.0** (live `en-us` phonemizer + Persian dictionary & emoji source tables by **Shadyar Khodayari**) — **GNU GPL v3.0**.
-- **ONNX Runtime** (Microsoft Corporation) — **MIT License**.
-- **Ailin source & distribution** — Licensed under **GNU GPL v3.0** (`LICENSE`). See `NOTICE` and `THIRD_PARTY_LICENSES.md` for details.
+### Third-Party & Licensing Notes
+- **GPLv3 Source Availability:** Full source code is licensed under **GNU GPL v3.0** (`LICENSE`).
+- **Model Attribution (CC BY 4.0):** `tiny-ava-v2.onnx` derives from **tiny-ava** by **Mehdi Allahyari / OncillaAI** (CC BY 4.0); v1.2.0 extends speaker embeddings to 9 slots strictly via mathematical weighted blending of the upstream speakers (zero external proprietary weights added).
+- See [`NOTICE`](NOTICE) and [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) for full details (`persian-g2p-tiny` MIT, `eSpeak NG 1.52.0` GPLv3, `ONNX Runtime 1.22.0` MIT, `CPython 3.11.9` PSF-2.0, `AndroidX/Compose` Apache-2.0).

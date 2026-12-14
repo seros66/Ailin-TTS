@@ -1,3 +1,14 @@
+# Secrets & Local Signing (NEVER commit to GitHub)
+*.jks
+*.keystore
+keystore.properties
+local.properties
+android/local.properties
+android/keystore.properties
+
+# Local Compiler & Build Toolchains
+tools/
+
 # Build & Compiler Artifacts
 __pycache__/
 *.py[cod]
@@ -11,24 +22,26 @@ __pycache__/
 *.tmp
 *.log
 
-# Windows SAPI5 build outputs
+# Windows SAPI5 build & installer outputs
+sapi5/build/
+sapi5/dist/
 windows-sapi5/build/
 windows-sapi5/dist/
 
 # NVDA add-on packaged archive
+nvda-addon/dist/
 *.nvda-addon
 
 # Android Studio / Gradle local artifacts
 android/.gradle/
 android/.kotlin/
 android/.idea/
-android/local.properties
 android/build/
 android/app/build/
 android/app/.cxx/
 *.iml
 
-# Prebuilt release installers / APKs (upload these to GitHub Releases; keep Git repo lightweight)
+# Prebuilt release installers / APKs (upload to GitHub Releases; keep Git repo lightweight)
 releases/*.exe
 releases/*.apk
 releases/*.nvda-addon
