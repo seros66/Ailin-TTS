@@ -1,4 +1,4 @@
-"""NVDA SynthDriver for Ailin 2 (آیلین دو) — Voice #5 Bilingual Persian & English Neural TTS."""
+"""NVDA SynthDriver for Ailin (آیلین) — 5-Voice Bilingual Persian & English Neural TTS."""
 
 from collections import OrderedDict
 import copy
@@ -25,14 +25,14 @@ from speech.commands import (
 )
 from synthDriverHandler import SynthDriver, VoiceInfo, synthDoneSpeaking, synthIndexReached
 
-from _ailin2 import ava_engine
-from _ailin2 import ava_settings
-from _ailin2 import persian_normalizer
+from _ailin import ava_engine
+from _ailin import ava_settings
+from _ailin import persian_normalizer
 
 
-class Ailin2SynthDriver(SynthDriver):
-    name = "ailin2"
-    description = "Ailin 2 (آیلین دو - فارسی و انگلیسی)"
+class AilinSynthDriver(SynthDriver):
+    name = "ailin"
+    description = "آیلین (Ailin - فارسی و انگلیسی)"
 
     supportedSettings = (
         SynthDriver.VoiceSetting(),
@@ -57,20 +57,19 @@ class Ailin2SynthDriver(SynthDriver):
 
     @classmethod
     def check(cls):
-        base = os.path.join(os.path.dirname(__file__), "_ailin2")
+        base = os.path.join(os.path.dirname(__file__), "_ailin")
         fa_ok = os.path.isfile(os.path.join(base, "models", "fa", "tiny-ava-v2.onnx"))
         en_ok = os.path.isfile(os.path.join(base, "models", "en", "lexicon_en.tsv"))
         return fa_ok and en_ok
 
     def __init__(self):
         super().__init__()
-        self._base_dir = os.path.join(os.path.dirname(__file__), "_ailin2")
+        self._base_dir = os.path.join(os.path.dirname(__file__), "_ailin")
         self._engine = ava_engine.AvaEngine(self._base_dir)
 
         self._cfg_lock = threading.Lock()
         self._ailin_cfg = ava_settings.load_settings()
         self._sync_fields_from_cfg()
-        self._voice = "fa-IR-ailin2"
         self._paused = False
 
         self._cancel_gen = 0
@@ -79,12 +78,38 @@ class Ailin2SynthDriver(SynthDriver):
         self._stop_worker = False
 
         self._player = self._create_player()
-        self._worker = threading.Thread(target=self._worker_loop, name="Ailin2SynthWorker", daemon=True)
+        self._worker = threading.Thread(target=self._worker_loop, name="AilinSynthWorker", daemon=True)
         self._worker.start()
 
-        threading.Thread(target=self._prewarm, name="Ailin2Prewarm", daemon=True).start()
+        threading.Thread(target=self._prewarm, name="AilinPrewarm", daemon=True).start()
+
+    _VOICE_ID_TO_PROFILE = {
+        "fa-ir-ailin-1": "velvet",
+        "fa-ir-ailin-velvet": "velvet",
+        "fa-ir-ailin2": "velvet",
+        "velvet": "velvet",
+        "fa-ir-ailin-2": "classic",
+        "fa-ir-ailin-classic": "classic",
+        "classic": "classic",
+        "fa-ir-ailin-3": "legacy",
+        "fa-ir-ailin-legacy": "legacy",
+        "legacy": "legacy",
+        "fa-ir-ailin-4": "ailin4",
+        "ailin4": "ailin4",
+        "fa-ir-ailin-5": "ailin5",
+        "ailin5": "ailin5",
+    }
+    _PROFILE_TO_VOICE_ID = {
+        "velvet": "fa-IR-ailin-1",
+        "classic": "fa-IR-ailin-2",
+        "legacy": "fa-IR-ailin-3",
+        "ailin4": "fa-IR-ailin-4",
+        "ailin5": "fa-IR-ailin-5",
+    }
 
     def _sync_fields_from_cfg(self):
+        vp = str(self._ailin_cfg.get("voice_profile", "velvet")).lower()
+        self._voice = self._PROFILE_TO_VOICE_ID.get(vp, "fa-IR-ailin-1")
         self._rate = int(self._ailin_cfg["rate"])
         self._rate_boost = bool(self._ailin_cfg["rate_boost"])
         self._pitch = int(self._ailin_cfg["pitch"])
@@ -97,8 +122,9 @@ class Ailin2SynthDriver(SynthDriver):
             self._sync_fields_from_cfg()
             try:
                 speech_conf = config.conf.get("speech", {})
-                if "ailin2" in speech_conf:
-                    ailin_conf = speech_conf["ailin2"]
+                if "ailin" in speech_conf:
+                    ailin_conf = speech_conf["ailin"]
+                    ailin_conf["voice"] = self._voice
                     ailin_conf["rate"] = self._rate
                     ailin_conf["rateBoost"] = self._rate_boost
                     ailin_conf["pitch"] = self._pitch
@@ -141,9 +167,10 @@ class Ailin2SynthDriver(SynthDriver):
 
     def _prewarm(self):
         try:
-            self._engine.prewarm(fa_voice="ailin2", en_voice="ailin2")
+            vp = self._VOICE_ID_TO_PROFILE.get(self._voice.lower(), "velvet")
+            self._engine.prewarm(fa_voice=vp, en_voice=vp)
         except Exception:
-            log.error("Ailin 2 prewarm failed", exc_info=True)
+            log.error("Ailin prewarm failed", exc_info=True)
 
     @staticmethod
     def _speed_from_rate_pct(rate_pct: int, rate_boost: bool) -> float:
@@ -172,14 +199,20 @@ class Ailin2SynthDriver(SynthDriver):
 
     def _getAvailableVoices(self):
         return OrderedDict([
-            ("fa-IR-ailin2", VoiceInfo("fa-IR-ailin2", "آیلین دو (فارسی و انگلیسی)", "fa_IR")),
+            ("fa-IR-ailin-1", VoiceInfo("fa-IR-ailin-1", "آیلین یک", "fa_IR")),
+            ("fa-IR-ailin-2", VoiceInfo("fa-IR-ailin-2", "آیلین دو", "fa_IR")),
+            ("fa-IR-ailin-3", VoiceInfo("fa-IR-ailin-3", "آیلین سه", "fa_IR")),
+            ("fa-IR-ailin-4", VoiceInfo("fa-IR-ailin-4", "آیلین چهار", "fa_IR")),
+            ("fa-IR-ailin-5", VoiceInfo("fa-IR-ailin-5", "آیلین پنج", "fa_IR")),
         ])
 
     def _get_voice(self):
         return self._voice
 
     def _set_voice(self, value):
-        self._voice = "fa-IR-ailin2"
+        prof = self._VOICE_ID_TO_PROFILE.get(str(value or "").strip().lower(), "velvet")
+        self._voice = self._PROFILE_TO_VOICE_ID[prof]
+        self._save_active_field("voice_profile", prof)
 
     def _get_rate(self):
         return self._rate
@@ -226,7 +259,7 @@ class Ailin2SynthDriver(SynthDriver):
         try:
             self._player.pause(self._paused)
         except Exception:
-            log.debugWarning("Ailin 2 WavePlayer pause error", exc_info=True)
+            log.debugWarning("Ailin WavePlayer pause error", exc_info=True)
 
     def cancel(self):
         with self._gen_lock:
@@ -240,7 +273,7 @@ class Ailin2SynthDriver(SynthDriver):
         try:
             self._player.stop()
         except Exception:
-            log.debugWarning("Ailin 2 WavePlayer stop error", exc_info=True)
+            log.debugWarning("Ailin WavePlayer stop error", exc_info=True)
 
     def speak(self, speechSequence):
         with self._gen_lock:
@@ -262,7 +295,7 @@ class Ailin2SynthDriver(SynthDriver):
             try:
                 self._process_sequence(gen, seq)
             except Exception:
-                log.error("Ailin 2 synthesis error", exc_info=True)
+                log.error("Ailin synthesis error", exc_info=True)
             finally:
                 if gen == self._cancel_gen:
                     try:
@@ -277,6 +310,7 @@ class Ailin2SynthDriver(SynthDriver):
         with self._cfg_lock:
             cfg = copy.deepcopy(self._ailin_cfg)
 
+        voice_profile = str(cfg.get("voice_profile", "velvet")).lower()
         base_fa_rate = int(cfg["rate"])
         base_fa_pitch = int(cfg["pitch"])
         base_fa_inflection = int(cfg["inflection"])
@@ -338,6 +372,8 @@ class Ailin2SynthDriver(SynthDriver):
                     pitch_st=fa_pitch_st,
                     pitch_range=fa_pitch_range,
                     volume=fa_vol,
+                    fa_voice=voice_profile,
+                    en_voice=voice_profile,
                     default_lang=cur_lang,
                     is_char_mode=char_mode,
                     enable_emojis=enable_emojis,
@@ -408,4 +444,4 @@ class Ailin2SynthDriver(SynthDriver):
         self._engine.close()
 
 
-SynthDriver = Ailin2SynthDriver
+SynthDriver = AilinSynthDriver

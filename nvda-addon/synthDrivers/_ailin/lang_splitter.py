@@ -1,7 +1,5 @@
 """Splits mixed Persian + English text into clean monolingual spans
 and strips non-speech emojis/symbols cleanly.
-
-Exact port of LanguageSpanSplitter.kt from tiny-ava v2.1.0.
 """
 
 import re
@@ -56,20 +54,43 @@ def split_spans(raw_text: str, default_lang: str = "FA", already_cleaned: bool =
             out.append((cur_lang, s))
         buf.clear()
 
+    def append_sub(lang: str, part: str):
+        nonlocal cur_lang
+        if cur_lang is not None and lang != cur_lang:
+            flush()
+        cur_lang = lang
+        buf.append(part)
+
     for tok in tokens:
         tok_fa = any(is_persian_letter(c) for c in tok)
         tok_en = any(is_latin_letter(c) for c in tok)
+        if tok_fa and tok_en:
+            # Mixed token without spaces (e.g. "برنامهAndroid" or "iOSو") -> split at script boundary
+            sub_lang = None
+            sub_buf = []
+            for ch in tok:
+                if is_persian_letter(ch):
+                    ch_lang = "FA"
+                elif is_latin_letter(ch):
+                    ch_lang = "EN"
+                else:
+                    ch_lang = sub_lang if sub_lang is not None else (cur_lang if cur_lang is not None else default_lang)
+                if sub_lang is not None and ch_lang != sub_lang:
+                    append_sub(sub_lang, "".join(sub_buf))
+                    sub_buf.clear()
+                sub_lang = ch_lang
+                sub_buf.append(ch)
+            if sub_buf and sub_lang is not None:
+                append_sub(sub_lang, "".join(sub_buf))
+            continue
+
         if tok_fa:
             tok_lang = "FA"
         elif tok_en:
             tok_lang = "EN"
         else:
             tok_lang = cur_lang if cur_lang is not None else default_lang
-
-        if cur_lang is not None and tok_lang != cur_lang:
-            flush()
-        cur_lang = tok_lang
-        buf.append(tok)
+        append_sub(tok_lang, tok)
 
     flush()
     return out

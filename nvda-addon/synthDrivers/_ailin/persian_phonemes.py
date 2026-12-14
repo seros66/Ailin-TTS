@@ -29,9 +29,9 @@ PHONE_SET = set(SYMBOLS[17:])
 VOWELS = set(SYMBOLS[46:])
 
 REPR1_TO_IPA = {
-    "a": "a", "A": "ɑ", "e": "e", "o": "o", "i": "i", "u": "u",
+    "a": "a", "A": "ɑ", "e": "e", "o": "o", "O": "oː", "i": "i", "u": "u",
     "p": "p", "b": "b", "t": "t", "d": "d", "k": "k", "g": "ɡ", "q": "q", "?": "ʔ",
-    "f": "f", "v": "v", "s": "s", "z": "z", "S": "ʃ", "Z": "ʒ", ";": "ʒ", "x": "x", "h": "h",
+    "f": "f", "v": "v", "s": "s", "z": "z", "S": "ʃ", "$": "ʃ", "Z": "ʒ", ";": "ʒ", "x": "x", "h": "h",
     "C": "tʃ", "j": "dʒ", "m": "m", "n": "n", "l": "l", "r": "r", "y": "j",
 }
 
@@ -60,8 +60,12 @@ def split_punct_chunks(text: str):
     folded = fold_shared_punctuation(text)
     out = []
     start = 0
+    n = len(folded)
     for i, ch in enumerate(folded):
         if ch not in PUNCTUATION:
+            continue
+        # Keep word-internal apostrophes intact (e.g. "don't", "it's", "Google's")
+        if ch == "'" and 0 < i and i + 1 < n and folded[i - 1].isalnum() and folded[i + 1].isalpha():
             continue
         seg = folded[start:i].strip()
         if seg:

@@ -1,10 +1,4 @@
-"""Bilingual Persian + English neural TTS engine for Ailin 2 (Voice #5: Trio Pro Velvet).
-
-- Persian: fa_lexicon.tsv (with curated overrides + ezafe preservation) + persian-g2p-tiny + Trio FA slot 4 (-0.3 st, range 1.06)
-- English: lexicon_en.tsv + Trio EN slot 5 (-2.0 st, range 1.00) sharing exact 45/22/33 Trio vocal timbre
-- Native x64 out-of-proc ONNX + C++ DSP batch pipeline outputting 24 kHz 16-bit Stereo (zero-echo all-pass double + Wiener de-hiss)
-- Accurate Persian + English single-char keyboard typing & multi-char spelling
-"""
+"""Bilingual Persian + English neural TTS engine for Ailin (آیلین) — 5 Studio Voices."""
 
 from collections import OrderedDict
 import os
@@ -29,12 +23,66 @@ MAX_TOKENS = 512
 MIN_NEURAL_SPEED = 0.75
 MAX_NEURAL_SPEED = 1.30
 
-TRIO_FA_VOICE_ID = 4
-TRIO_EN_VOICE_ID = 5
-FA_BASE_PITCH_ST = -0.3
-EN_BASE_PITCH_ST = -2.55
-FA_BASE_PITCH_RANGE = 1.06
-EN_BASE_PITCH_RANGE = 0.86
+VOICE_PROFILES = {
+    "velvet": {
+        "profile_id": 0,
+        "fa_voice_id": 4,
+        "en_voice_id": 5,
+        "fa_pitch_st": -2.90,
+        "en_pitch_st": -5.00,
+        "fa_pitch_range": 0.672,
+        "en_pitch_range": 0.595,
+    },
+    "classic": {
+        "profile_id": 1,
+        "fa_voice_id": 4,
+        "en_voice_id": 5,
+        "fa_pitch_st": -0.30,
+        "en_pitch_st": -2.55,
+        "fa_pitch_range": 1.06,
+        "en_pitch_range": 0.86,
+    },
+    "legacy": {
+        "profile_id": 2,
+        "fa_voice_id": 6,
+        "en_voice_id": 6,
+        "fa_pitch_st": 0.00,
+        "en_pitch_st": 0.00,
+        "fa_pitch_range": 1.02,
+        "en_pitch_range": 1.02,
+    },
+    "ailin4": {
+        "profile_id": 3,
+        "fa_voice_id": 7,
+        "en_voice_id": 7,
+        "fa_pitch_st": -1.20,
+        "en_pitch_st": -1.60,
+        "fa_pitch_range": 0.86,
+        "en_pitch_range": 0.86,
+    },
+    "ailin5": {
+        "profile_id": 4,
+        "fa_voice_id": 8,
+        "en_voice_id": 8,
+        "fa_pitch_st": -1.40,
+        "en_pitch_st": -1.70,
+        "fa_pitch_range": 0.84,
+        "en_pitch_range": 0.84,
+    },
+}
+
+
+def resolve_voice_profile(voice_name: str):
+    key = (voice_name or "velvet").strip().lower()
+    if key in ("classic", "ailin2", "fa-ir-ailin2", "fa-ir-ailin-classic", "v1.0", "backup"):
+        return "classic", VOICE_PROFILES["classic"]
+    if key in ("legacy", "ailin3", "fa-ir-ailin3", "fa-ir-ailin-legacy", "legacy_v1", "v1", "original", "ailin_v1"):
+        return "legacy", VOICE_PROFILES["legacy"]
+    if key in ("ailin4", "fa-ir-ailin4", "blend4"):
+        return "ailin4", VOICE_PROFILES["ailin4"]
+    if key in ("ailin5", "fa-ir-ailin5", "parisa_deep"):
+        return "ailin5", VOICE_PROFILES["ailin5"]
+    return "velvet", VOICE_PROFILES["velvet"]
 
 _PUNCT_SPOKEN_FA = {
     ".": " نقطه ",
@@ -79,6 +127,8 @@ _PUNCT_SPOKEN_FA = {
     "£": " پوند ",
     "÷": " تقسیم ",
     "×": " ضرب ",
+    "−": " منفی ",
+    "±": " مثبت و منفی ",
     "°": " درجه ",
 }
 
@@ -115,7 +165,7 @@ _G2P_CROSS_OUTPUTS = [b"cross_k0", b"cross_v0", b"cross_k1", b"cross_v1"]
 
 
 class AvaEngine:
-    """Thread-safe bilingual Voice #5 TTS engine for Ailin 2."""
+    """Thread-safe bilingual 5-voice TTS engine for Ailin (آیلین)."""
 
     def __init__(self, base_dir: str):
         self._base_dir = base_dir
@@ -287,44 +337,17 @@ class AvaEngine:
         return repr1
 
     def _fa_clause_words(self, text: str, is_cancelled):
-        tokens = [t for t in text.split() if t]
-        if not tokens:
-            return []
-        r_full = self._run_g2p_clause(text, is_cancelled).strip()
-        if is_cancelled() or not r_full:
-            return []
-        r_toks = [r for r in r_full.split() if r]
-        if len(r_toks) == len(tokens):
-            words = []
-            for i, tok in enumerate(tokens):
-                raw_r = r_toks[i]
-                if tok == "و":
-                    if words:
-                        words[-1].append(("o", 0))
-                    else:
-                        words.extend(persian_phonemes.repr1_to_words("va"))
-                    continue
-                lex_stem = self._fa_lexicon.lookup(tok)
-                if lex_stem:
-                    ez = ""
-                    if not (i + 1 < len(tokens) and tokens[i + 1] == "و"):
-                        if raw_r.endswith("-ye") and len(raw_r) > 3:
-                            ez = "-ye"
-                        elif raw_r.endswith("-e") and len(raw_r) > 2:
-                            ez = "-ye" if lex_stem[-1] in "aAeoiu" else "-e"
-                    final_r1 = lex_stem + ez
-                else:
-                    final_r1 = raw_r
-                words.extend(persian_phonemes.repr1_to_words(final_r1))
-            return words
-        return persian_phonemes.repr1_to_words(r_full)
+        return self._fa_lexicon.phonemize_persian_span(
+            text,
+            lambda sub_clause: self._run_g2p_clause(sub_clause, is_cancelled),
+        )
 
-    def _run_batch_stereo(self, spans, sonic_speed: float, volume: float, is_char_mode: bool, is_cancelled) -> bytes:
+    def _run_batch_stereo(self, spans, sonic_speed: float, volume: float, is_char_mode: bool, is_cancelled, profile: int = 0) -> bytes:
         if is_cancelled() or not spans:
             return b""
         if self._x64 is not None:
             ok, pcm = self._x64.run_batch_stereo_pcm(
-                spans, sonic_speed=sonic_speed, sonic_pitch=1.0, volume=volume, is_char_mode=is_char_mode
+                spans, sonic_speed=sonic_speed, sonic_pitch=1.0, volume=volume, is_char_mode=is_char_mode, profile=profile
             )
             return pcm if (ok and not is_cancelled()) else b""
 
@@ -356,7 +379,7 @@ class AvaEngine:
                 for t in (t_tok, t_str, t_voi, t_spd, t_psh, t_prg):
                     self._ort.release_value(t)
             if samples:
-                cleaned = studio_filter.clean_span(samples, SAMPLE_RATE, is_en=bool(is_en))
+                cleaned = studio_filter.clean_span(samples, SAMPLE_RATE, is_en=bool(is_en), profile=profile)
                 if cleaned:
                     if joined:
                         joined.extend(gap)
@@ -364,7 +387,7 @@ class AvaEngine:
         if not joined or is_cancelled():
             return b""
         return studio_filter.master_stereo_pcm16(
-            joined, SAMPLE_RATE, speed=sonic_speed, pitch=1.0, volume=volume, is_char_mode=is_char_mode
+            joined, SAMPLE_RATE, speed=sonic_speed, pitch=1.0, volume=volume, is_char_mode=is_char_mode, profile=profile
         )
 
     def synthesize_chunk_pcm16(
@@ -391,20 +414,22 @@ class AvaEngine:
         if is_cancelled():
             return b""
 
+        prof_key, prof = resolve_voice_profile(fa_voice)
+        prof_id = prof["profile_id"]
         target_speed = max(0.60, min(3.50, float(speed)))
         neural_speed = max(MIN_NEURAL_SPEED, min(MAX_NEURAL_SPEED, target_speed))
         sonic_factor = target_speed / neural_speed
         user_pitch_st = max(-6.0, min(6.0, float(pitch_st)))
-        fa_pitch_st = FA_BASE_PITCH_ST + user_pitch_st
-        en_pitch_st_val = EN_BASE_PITCH_ST + (user_pitch_st if en_pitch_st is None else max(-6.0, min(6.0, float(en_pitch_st))))
-        fa_pr = max(0.70, min(1.40, FA_BASE_PITCH_RANGE * float(pitch_range)))
-        en_pr = max(0.70, min(1.40, EN_BASE_PITCH_RANGE * float(pitch_range)))
+        fa_pitch_st = prof["fa_pitch_st"] + user_pitch_st
+        en_pitch_st_val = prof["en_pitch_st"] + (user_pitch_st if en_pitch_st is None else max(-6.0, min(6.0, float(en_pitch_st))))
+        fa_pr = max(0.70, min(1.40, prof["fa_pitch_range"] * float(pitch_range)))
+        en_pr = max(0.70, min(1.40, prof["en_pitch_range"] * float(pitch_range)))
         vol = max(0.0, min(1.0, float(volume)))
 
         # 1. FAST PATH: Single-character Persian keyboard typing
         kb_repr1 = persian_keyboard.lookup_single_char_repr1(raw_text, default_lang=default_lang)
         if kb_repr1 is not None:
-            kb_key = f"KB|{raw_text}|{target_speed:.2f}|{fa_pitch_st:.1f}|{fa_pr:.2f}|{vol:.2f}"
+            kb_key = f"KB|{prof_key}|{raw_text}|{target_speed:.2f}|{fa_pitch_st:.1f}|{fa_pr:.2f}|{vol:.2f}"
             cached = self._kb_cache.get(kb_key)
             if cached is not None:
                 if on_pcm is not None:
@@ -422,11 +447,12 @@ class AvaEngine:
                     self.request_cancel()
                     return b""
                 pcm = self._run_batch_stereo(
-                    [(tok[1], tok[2], False, TRIO_FA_VOICE_ID, neural_speed, fa_pitch_st * 0.058, fa_pr)],
+                    [(tok[1], tok[2], False, prof["fa_voice_id"], neural_speed, fa_pitch_st * 0.058, fa_pr)],
                     sonic_speed=sonic_factor,
                     volume=vol,
                     is_char_mode=True,
                     is_cancelled=is_cancelled,
+                    profile=prof_id,
                 )
             if pcm and not is_cancelled():
                 self._kb_cache.put(kb_key, pcm)
@@ -460,6 +486,8 @@ class AvaEngine:
                     pitch_st=pitch_st,
                     pitch_range=pitch_range,
                     volume=volume,
+                    fa_voice=prof_key,
+                    en_voice=prof_key,
                     default_lang=default_lang,
                     is_char_mode=True,
                     enable_emojis=False,
@@ -490,7 +518,7 @@ class AvaEngine:
         stripped_single = raw_text.strip()
         is_single_ascii = is_char_mode and len(stripped_single) == 1 and stripped_single.isascii() and stripped_single.isalnum()
         if is_single_ascii:
-            kb_en_key = f"KBE|{stripped_single}|{default_lang}|{target_speed:.2f}|{en_pitch_st_val:.1f}|{en_pr:.2f}|{vol:.2f}"
+            kb_en_key = f"KBE|{prof_key}|{stripped_single}|{default_lang}|{target_speed:.2f}|{en_pitch_st_val:.1f}|{en_pr:.2f}|{vol:.2f}"
             cached = self._kb_cache.get(kb_en_key)
             if cached is not None:
                 if on_pcm is not None:
@@ -507,7 +535,7 @@ class AvaEngine:
 
         cache_key = None
         if not is_single_ascii and len(cleaned_raw) <= 60 and not is_char_mode:
-            cache_key = f"{cleaned_raw}|{default_lang}|{target_speed:.2f}|{fa_pitch_st:.1f}|{fa_pr:.2f}|{vol:.2f}"
+            cache_key = f"{prof_key}|{cleaned_raw}|{default_lang}|{target_speed:.2f}|{fa_pitch_st:.1f}|{fa_pr:.2f}|{vol:.2f}"
             cached = self._phrase_cache.get(cache_key)
             if cached is not None:
                 if on_pcm is not None:
@@ -570,7 +598,7 @@ class AvaEngine:
                     tids,
                     sids,
                     is_en,
-                    TRIO_EN_VOICE_ID if is_en else TRIO_FA_VOICE_ID,
+                    prof["en_voice_id"] if is_en else prof["fa_voice_id"],
                     neural_speed,
                     (en_pitch_st_val if is_en else fa_pitch_st) * 0.058,
                     en_pr if is_en else fa_pr,
@@ -585,9 +613,13 @@ class AvaEngine:
                 volume=vol,
                 is_char_mode=is_char_mode,
                 is_cancelled=is_cancelled,
+                profile=prof_id,
             )
 
         if pcm and not is_cancelled():
+            if not is_char_mode:
+                # 80 ms clean zero-tail so WavePlayer / SAPI5 sinks never clip sentence endings
+                pcm = pcm + (b"\x00\x00\x00\x00" * 1920)
             if on_pcm is not None:
                 on_pcm(pcm)
             if is_single_ascii:

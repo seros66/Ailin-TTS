@@ -1,4 +1,4 @@
-"""NVDA Global Plugin providing accessible Settings & Dictionary dialogs for Ailin 2 (آیلین دو)."""
+"""NVDA Global Plugin providing accessible Settings & Dictionary dialogs for Ailin (آیلین)."""
 
 import os
 import sys
@@ -15,8 +15,8 @@ _SYNTH_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..",
 if _SYNTH_DIR not in sys.path:
     sys.path.insert(0, _SYNTH_DIR)
 
-from _ailin2 import custom_dict  # noqa: E402
-from .settings_dialog import Ailin2SettingsDialog  # noqa: E402
+from _ailin import custom_dict  # noqa: E402
+from .settings_dialog import AilinSettingsDialog  # noqa: E402
 
 
 class _EntryDialog(wx.Dialog):
@@ -56,9 +56,9 @@ class _EntryDialog(wx.Dialog):
             speech.speakMessage(val)
 
 
-class Ailin2DictionaryDialog(wx.Dialog):
+class AilinDictionaryDialog(wx.Dialog):
     def __init__(self, parent):
-        super().__init__(parent, title="واژه‌نامه تلفظ آیلین دو (Ailin 2 Dictionary)", size=(600, 440))
+        super().__init__(parent, title="واژه‌نامه تلفظ آیلین (Ailin Dictionary)", size=(600, 440))
         self._entries = custom_dict.load_dictionary()
 
         panel = wx.Panel(self)
@@ -112,7 +112,7 @@ class Ailin2DictionaryDialog(wx.Dialog):
     def _save(self):
         custom_dict.save_dictionary(self._entries)
         synth = synthDriverHandler.getSynth()
-        if synth and getattr(synth, "name", "") == "ailin2":
+        if synth and getattr(synth, "name", "") == "ailin":
             synth._engine.clear_caches()
 
     def _selected(self) -> int:
@@ -163,8 +163,8 @@ class Ailin2DictionaryDialog(wx.Dialog):
     def _on_export(self, _evt):
         with wx.FileDialog(
             self,
-            "ذخیره فایل واژه‌نامه آیلین دو",
-            defaultFile="ailin2-dictionary.json",
+            "ذخیره فایل واژه‌نامه آیلین",
+            defaultFile="ailin-dictionary.json",
             wildcard="JSON files (*.json)|*.json",
             style=wx.FD_SAVE | wx.FD_OVERWRITE_PROMPT,
         ) as fd:
@@ -198,37 +198,37 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         super().__init__()
         self._settings_item = gui.mainFrame.sysTrayIcon.toolsMenu.Append(
             wx.ID_ANY,
-            "تنظیمات آیلین دو (Ailin 2 &Settings)...",
-            "تنظیم سرعت، زیر و بمی، شکلک‌ها و خواندن عددها در آیلین دو",
+            "تنظیمات آیلین (Ailin &Settings)...",
+            "تنظیم سرعت، زیر و بمی، شکلک‌ها و خواندن عددها در آیلین",
         )
         gui.mainFrame.sysTrayIcon.Bind(wx.EVT_MENU, self._on_open_settings, self._settings_item)
 
         self._menu_item = gui.mainFrame.sysTrayIcon.toolsMenu.Append(
             wx.ID_ANY,
-            "واژه‌نامه تلفظ آیلین دو (Ailin 2 &Dictionary)...",
-            "مدیریت واژه‌نامه تلفظ فارسی و انگلیسی آیلین دو",
+            "واژه‌نامه تلفظ آیلین (Ailin &Dictionary)...",
+            "مدیریت واژه‌نامه تلفظ فارسی و انگلیسی آیلین",
         )
         gui.mainFrame.sysTrayIcon.Bind(wx.EVT_MENU, self._on_open_dict, self._menu_item)
 
     def _on_open_settings(self, _evt):
         gui.mainFrame.prePopup()
         try:
-            dlg = Ailin2SettingsDialog(gui.mainFrame)
+            dlg = AilinSettingsDialog(gui.mainFrame)
             dlg.ShowModal()
             dlg.Destroy()
         except Exception:
-            log.error("Failed to open Ailin2SettingsDialog", exc_info=True)
+            log.error("Failed to open AilinSettingsDialog", exc_info=True)
         finally:
             gui.mainFrame.postPopup()
 
     def _on_open_dict(self, _evt):
         gui.mainFrame.prePopup()
         try:
-            dlg = Ailin2DictionaryDialog(gui.mainFrame)
+            dlg = AilinDictionaryDialog(gui.mainFrame)
             dlg.ShowModal()
             dlg.Destroy()
         except Exception:
-            log.error("Failed to open Ailin2DictionaryDialog", exc_info=True)
+            log.error("Failed to open AilinDictionaryDialog", exc_info=True)
         finally:
             gui.mainFrame.postPopup()
 

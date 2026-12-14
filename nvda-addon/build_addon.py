@@ -1,28 +1,32 @@
-"""Package the Ailin 2 NVDA add-on archive cleanly from this directory."""
+"""Package the Ailin NVDA add-on (New-Ailin/nvda-addon -> dist/ailin-<version>.nvda-addon)."""
 
-from pathlib import Path
+import pathlib
+import re
 import zipfile
 
-ROOT = Path(__file__).resolve().parent
-OUT_FILE = ROOT.parent / "releases" / "ailin2-2.0.0.nvda-addon"
-EXCLUDE_NAMES = {"__pycache__", ".git", "build_addon.py"}
 
+def main():
+    root = pathlib.Path(__file__).resolve().parent
+    manifest = (root / "manifest.ini").read_text(encoding="utf-8")
+    m = re.search(r"^\s*version\s*=\s*([^\r\n]+)", manifest, re.MULTILINE)
+    version = m.group(1).strip() if m else "1.2.0"
 
-def main() -> None:
-    OUT_FILE.parent.mkdir(parents=True, exist_ok=True)
-    count = 0
-    with zipfile.ZipFile(OUT_FILE, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for path in sorted(ROOT.rglob("*")):
-            if path.is_dir():
+    dist_dir = root / "dist"
+    dist_dir.mkdir(parents=True, exist_ok=True)
+    out_zip = dist_dir / f"ailin-{version}.nvda-addon"
+
+    with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for p in sorted(root.rglob("*")):
+            if not p.is_file():
                 continue
-            rel = path.relative_to(ROOT)
-            if any(part in EXCLUDE_NAMES or part.endswith(".pyc") for part in rel.parts):
+            rel = p.relative_to(root)
+            if rel.parts[0] == "dist" or rel.name == "build_addon.py":
                 continue
-            if rel.suffix.lower() == ".nvda-addon":
+            if "__pycache__" in rel.parts or p.suffix == ".pyc":
                 continue
-            zf.write(path, arcname=rel.as_posix())
-            count += 1
-    print(f"Packaged {count} files -> {OUT_FILE} ({OUT_FILE.stat().st_size:,} bytes)")
+            zf.write(p, rel.as_posix())
+
+    print(f"Packaged: {out_zip} ({out_zip.stat().st_size} bytes)")
 
 
 if __name__ == "__main__":

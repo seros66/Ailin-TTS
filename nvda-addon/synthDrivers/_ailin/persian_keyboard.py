@@ -1,7 +1,5 @@
-"""Direct, unambiguous spoken phoneme names (Repr. 1 ASCII format for tiny-ava v2)
-for single-character Persian keyboard typing and character-by-character exploration.
-
-Exact port of PersianKeyboardPhonemes.kt from tiny-ava v2.1.0.
+"""Direct, unambiguous spoken phoneme names (Repr. 1 ASCII format) for single-character
+Persian keyboard typing and character-by-character exploration.
 """
 
 PERSIAN_CHAR_REPR1 = {
@@ -56,7 +54,7 @@ PERSIAN_CHAR_REPR1 = {
     "ۂ": "he hamze",
     "ۃ": "tA-ye ta?nis",
     "ے": "ye",
-    # Persian & Arabic digits (instant keyboard number-row speech)
+    # Persian & Arabic digits
     "۰": "sefr",
     "٠": "sefr",
     "۱": "yek",
@@ -75,8 +73,8 @@ PERSIAN_CHAR_REPR1 = {
     "٧": "haft",
     "۸": "haSt",
     "٨": "haSt",
-    "۹": "noh",
-    "٩": "noh",
+    "۹": "nOh",
+    "٩": "nOh",
     # Diacritics, ZWNJ (half-space), and Tatweel
     "\u200c": "nim fAsele",
     "\u064e": "fathe",
@@ -114,6 +112,8 @@ PERSIAN_SYMBOL_REPR1 = {
     "]": "keruSe baste",
     "-": "xat-e tire",
     "—": "xat-e tire",
+    "−": "manfi",
+    "±": "mosbat va manfi",
     "_": "AnderlAyn",
     "/": "eslaS",
     "\\": "bak eslaS",
@@ -151,7 +151,7 @@ ASCII_DIGIT_FA_REPR1 = {
     "6": "SeS",
     "7": "haft",
     "8": "haSt",
-    "9": "noh",
+    "9": "nOh",
 }
 
 

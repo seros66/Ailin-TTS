@@ -263,14 +263,14 @@ class OrtRuntime:
 
 
 class OrtX64Bridge:
-    """Out-of-process 64-bit ONNX Runtime + native C++ Voice #5 DSP worker."""
+    """Out-of-process 64-bit ONNX Runtime + native C++ DSP worker."""
 
     def __init__(self, base_dir: str, fa_dir: str, tts_threads: int = 2):
         x64_dir = os.path.join(base_dir, "bin", "x64")
         exe_path = os.path.join(x64_dir, "ailin2_ort_x64.exe")
         ort_path = os.path.join(x64_dir, "onnxruntime.dll")
         if not (is_64bit_os() and os.path.isfile(exe_path) and os.path.isfile(ort_path)):
-            raise RuntimeError("Ailin 2 x64 ORT bridge unavailable")
+            raise RuntimeError("Ailin x64 ORT bridge unavailable")
 
         k32 = ctypes.windll.kernel32
         k32.CreateJobObjectW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p]
@@ -405,13 +405,15 @@ class OrtX64Bridge:
         sonic_pitch: float,
         volume: float,
         is_char_mode: bool,
+        profile: int = 0,
     ) -> tuple[bool, bytes]:
         """spans: list of (tokens, stress, is_en, voice_id, neural_speed, pitch_shift, pitch_range)"""
         parts = [
             struct.pack(
-                "<BIfffi",
-                ord("B"),
+                "<BIifffi",
+                ord("V"),
                 len(spans),
+                int(profile),
                 float(sonic_speed),
                 float(sonic_pitch),
                 float(volume),
