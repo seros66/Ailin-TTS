@@ -631,9 +631,11 @@ AILIN2_DSP_API int AILIN2_CDECL ailin2_master_stereo_pcm16_profile(
     if (!mono_samples || len <= 0 || !out_stereo_pcm || max_out_frames <= 0) return 0;
     if (sample_rate <= 0) sample_rate = 24000;
     volume = std::max(0.0f, std::min(2.0f, volume));
+    const bool char_mode = (is_char_mode & 1) != 0;
+    const bool force_mono = (is_char_mode & 2) != 0;
 
     std::vector<float> work(mono_samples, mono_samples + len);
-    if (!is_char_mode && profile >= 3) {
+    if (!char_mode && profile >= 3) {
         compact_internal_pauses(work, sample_rate, 52);
         len = static_cast<int>(work.size());
     }
@@ -642,14 +644,14 @@ AILIN2_DSP_API int AILIN2_CDECL ailin2_master_stereo_pcm16_profile(
         // Legacy v1 (Hybrid 33 / ailin_dsp): exact v1 EQ without heavy compressor
         peaking_eq(work.data(), len, sample_rate, 330.0f, -1.0f, 1.00f);
         peaking_eq(work.data(), len, sample_rate, 2900.0f, 0.9f, 0.90f);
-        pause_gate(work.data(), len, sample_rate, is_char_mode ? 0.008f : 0.016f);
+        pause_gate(work.data(), len, sample_rate, char_mode ? 0.008f : 0.016f);
     } else if (profile == 1) {
         // Classic (v1.0.0 backup) bright crisp EQ chain
         peaking_eq(work.data(), len, sample_rate, 190.0f, 1.4f, 0.80f);
         peaking_eq(work.data(), len, sample_rate, 370.0f, -1.6f, 1.00f);
         peaking_eq(work.data(), len, sample_rate, 3100.0f, 2.5f, 0.80f);
         peaking_eq(work.data(), len, sample_rate, 6300.0f, 1.3f, 0.70f);
-        pause_gate(work.data(), len, sample_rate, is_char_mode ? 0.006f : 0.010f);
+        pause_gate(work.data(), len, sample_rate, char_mode ? 0.006f : 0.010f);
         soft_compressor(work.data(), len, sample_rate, -17.0f, 2.3f);
     } else {
         // Velvet / Ailin 4 / Ailin 5: smooth velvet EQ + subtle tube warmth + gentler pause gate preserving ending /s t/
@@ -660,7 +662,7 @@ AILIN2_DSP_API int AILIN2_CDECL ailin2_master_stereo_pcm16_profile(
         peaking_eq(work.data(), len, sample_rate, 210.0f, 1.6f, 0.80f);
         peaking_eq(work.data(), len, sample_rate, 3050.0f, -1.4f, 0.85f);
         peaking_eq(work.data(), len, sample_rate, 6000.0f, -1.5f, 0.75f);
-        pause_gate(work.data(), len, sample_rate, is_char_mode ? 0.006f : (profile >= 3 ? 0.014f : 0.010f));
+        pause_gate(work.data(), len, sample_rate, char_mode ? 0.006f : (profile >= 3 ? 0.014f : 0.010f));
         soft_compressor(work.data(), len, sample_rate, -17.0f, 2.3f);
     }
 
@@ -769,10 +771,10 @@ AILIN2_DSP_API int AILIN2_CDECL ailin2_master_stereo_pcm16_profile(
     const int n_out = std::min(static_cast<int>(mono_final.size()), max_out_frames);
     if (n_out <= 0) return 0;
 
-    // Zero-echo all-pass stereo doubler (sub-1.5ms spread, 280..6500 Hz) for Velvet & Classic; pure centered stereo for Legacy v1
+    // Zero-echo all-pass stereo doubler (sub-1.5ms spread, 280..6500 Hz) for Stereo; centered pure mono when force_mono is set
     std::vector<float> st_l(n_out);
     std::vector<float> st_r(n_out);
-    if (n_out >= 512 && profile != 2) {
+    if (n_out >= 512 && profile != 2 && !force_mono) {
         std::vector<float> band(mono_final.begin(), mono_final.begin() + n_out);
         high_pass(band.data(), n_out, sample_rate, 280.0f, 0.7071f);
         low_pass(band.data(), n_out, sample_rate, 6500.0f, 0.5411961f);

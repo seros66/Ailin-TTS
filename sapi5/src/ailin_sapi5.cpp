@@ -174,13 +174,13 @@ static bool RecvExactAbortable(SOCKET sock, void* dst, int len, ISpTTSEngineSite
     return true;
 }
 
-static bool WritePcmSliced(ISpTTSEngineSite* pSite, const char* data, ULONG len, ULONGLONG& totalBytesWritten) {
-    const ULONG kSliceBytes = 7680; // 80ms at 24kHz 16-bit stereo (4 bytes/frame)
+static bool WritePcmSliced(ISpTTSEngineSite* pSite, const char* data, ULONG len, ULONG frameBytes, ULONGLONG& totalBytesWritten) {
+    const ULONG kSliceBytes = 1920UL * frameBytes; // 80ms at 24kHz 16-bit (2B mono or 4B stereo)
     ULONG offset = 0;
     while (offset < len) {
         if (pSite->GetActions() & SPVES_ABORT) return false;
         ULONG chunk = std::min(kSliceBytes, len - offset);
-        chunk &= ~3UL;
+        chunk &= ~(frameBytes - 1UL);
         if (chunk == 0) break;
         ULONG written = 0;
         HRESULT hr = pSite->Write(data + offset, chunk, &written);
@@ -193,14 +193,14 @@ static bool WritePcmSliced(ISpTTSEngineSite* pSite, const char* data, ULONG len,
     return true;
 }
 
-static bool WriteSilenceMs(ISpTTSEngineSite* pSite, ULONG ms, ULONGLONG& totalBytesWritten) {
+static bool WriteSilenceMs(ISpTTSEngineSite* pSite, ULONG ms, ULONG frameBytes, ULONGLONG& totalBytesWritten) {
     ULONG clamped = std::min<ULONG>(ms, 5000UL);
     if (clamped == 0) return true;
-    ULONG totalBytes = clamped * 24UL * 4UL; // 24 kHz * 2ch * 2B = 96 B/ms
-    std::vector<char> zeros(std::min<ULONG>(totalBytes, 38400UL), 0);
+    ULONG totalBytes = clamped * 24UL * frameBytes; // 24 kHz * frameBytes B/ms
+    std::vector<char> zeros(std::min<ULONG>(totalBytes, 9600UL * frameBytes), 0);
     while (totalBytes > 0) {
         ULONG step = std::min<ULONG>(totalBytes, static_cast<ULONG>(zeros.size()));
-        if (!WritePcmSliced(pSite, zeros.data(), step, totalBytesWritten)) return false;
+        if (!WritePcmSliced(pSite, zeros.data(), step, frameBytes, totalBytesWritten)) return false;
         totalBytes -= step;
     }
     return true;
@@ -208,7 +208,7 @@ static bool WriteSilenceMs(ISpTTSEngineSite* pSite, ULONG ms, ULONGLONG& totalBy
 
 class CAilinEngine : public ISpTTSEngine, public ISpObjectWithToken {
 public:
-    CAilinEngine() : m_cRef(1), m_pToken(nullptr), m_voiceProfile("velvet") {
+    CAilinEngine() : m_cRef(1), m_pToken(nullptr), m_voiceProfile("velvet"), m_forceMono(false) {
         InterlockedIncrement(&g_cRef);
         WSADATA wsa;
         WSAStartup(MAKEWORD(2, 2), &wsa);
@@ -263,31 +263,45 @@ public:
         return m_pToken ? S_OK : S_FALSE;
     }
 
-    STDMETHODIMP GetOutputFormat(const GUID*, const WAVEFORMATEX*,
+    STDMETHODIMP GetOutputFormat(const GUID* pTargetFmtId, const WAVEFORMATEX* pTargetWaveFormatEx,
                                  GUID* pOutputFormatId, WAVEFORMATEX** ppCoMemOutputWaveFormatEx) override {
         if (!pOutputFormatId || !ppCoMemOutputWaveFormatEx) return E_POINTER;
+        bool wantMono = (pTargetFmtId != nullptr && *pTargetFmtId == SPDFID_WaveFormatEx &&
+                         pTargetWaveFormatEx != nullptr &&
+                         pTargetWaveFormatEx->wFormatTag == WAVE_FORMAT_PCM &&
+                         pTargetWaveFormatEx->nChannels == 1);
+        m_forceMono = wantMono;
         *pOutputFormatId = SPDFID_WaveFormatEx;
         WAVEFORMATEX* wfx = (WAVEFORMATEX*)CoTaskMemAlloc(sizeof(WAVEFORMATEX));
         if (!wfx) return E_OUTOFMEMORY;
         wfx->wFormatTag = WAVE_FORMAT_PCM;
-        wfx->nChannels = 2;
+        wfx->nChannels = wantMono ? 1 : 2;
         wfx->nSamplesPerSec = 24000;
         wfx->wBitsPerSample = 16;
-        wfx->nBlockAlign = 4;
-        wfx->nAvgBytesPerSec = 96000;
+        wfx->nBlockAlign = wantMono ? 2 : 4;
+        wfx->nAvgBytesPerSec = wantMono ? 48000 : 96000;
         wfx->cbSize = 0;
         *ppCoMemOutputWaveFormatEx = wfx;
         return S_OK;
     }
 
-    STDMETHODIMP Speak(DWORD, REFGUID, const WAVEFORMATEX*,
+    STDMETHODIMP Speak(DWORD, REFGUID rguidFormatId, const WAVEFORMATEX* pWaveFormatEx,
                        const SPVTEXTFRAG* pTextFragList, ISpTTSEngineSite* pOutputSite) override {
         if (!pTextFragList || !pOutputSite) return E_INVALIDARG;
         if (pOutputSite->GetActions() & SPVES_ABORT) return S_OK;
 
+        bool outMono = m_forceMono;
+        if (rguidFormatId == SPDFID_WaveFormatEx && pWaveFormatEx != nullptr) {
+            outMono = (pWaveFormatEx->nChannels == 1);
+        }
+        const ULONG frameBytes = outMono ? 2UL : 4UL;
+
         struct SpeakSeg {
             std::wstring text;
             bool spell;
+            long rateAdj;
+            long pitchAdj;
+            ULONG volume;
         };
         struct ActionItem {
             enum Kind { SPEECH, SILENCE, BOOKMARK } kind;
@@ -301,13 +315,17 @@ public:
             if (frag->State.eAction == SPVA_Speak || frag->State.eAction == SPVA_SpellOut) {
                 if (frag->pTextStart && frag->ulTextLen > 0) {
                     bool fragSpell = (frag->State.eAction == SPVA_SpellOut);
+                    long rAdj = frag->State.RateAdj;
+                    long pAdj = frag->State.PitchAdj.MiddleAdj;
+                    ULONG fVol = std::min<ULONG>(100UL, frag->State.Volume);
                     std::wstring piece(frag->pTextStart, frag->ulTextLen);
                     if (actions.empty() || actions.back().kind != ActionItem::SPEECH) {
                         actions.push_back({ActionItem::SPEECH, {}, 0, L""});
                     }
                     auto& segs = actions.back().segs;
-                    if (segs.empty() || segs.back().spell != fragSpell) {
-                        segs.push_back({std::move(piece), fragSpell});
+                    if (segs.empty() || segs.back().spell != fragSpell ||
+                        segs.back().rateAdj != rAdj || segs.back().pitchAdj != pAdj || segs.back().volume != fVol) {
+                        segs.push_back({std::move(piece), fragSpell, rAdj, pAdj, fVol});
                     } else {
                         if (!segs.back().text.empty()) segs.back().text += L" ";
                         segs.back().text += piece;
@@ -350,7 +368,7 @@ public:
             }
 
             if (act.kind == ActionItem::SILENCE) {
-                if (!WriteSilenceMs(pOutputSite, act.silenceMs, totalBytesWritten)) break;
+                if (!WriteSilenceMs(pOutputSite, act.silenceMs, frameBytes, totalBytesWritten)) break;
                 continue;
             }
 
@@ -378,24 +396,33 @@ public:
 
             std::string req;
             if (act.segs.size() == 1) {
-                bool isCharMode = act.segs[0].spell || (act.segs[0].text.size() == 1);
-                std::string utf8 = WideToUtf8(act.segs[0].text);
-                char header[224];
-                snprintf(header, sizeof(header), "{\"voice_profile\":\"%s\",\"rate\":%ld,\"volume\":%u,\"char_mode\":%s,\"text\":\"",
-                         m_voiceProfile.c_str(), rate, (unsigned)volume, isCharMode ? "true" : "false");
+                const auto& s0 = act.segs[0];
+                bool isCharMode = s0.spell || (s0.text.size() == 1);
+                long effRate = std::max(-10L, std::min(10L, rate + s0.rateAdj));
+                unsigned effVol = (unsigned)std::min<ULONG>(100UL, ((ULONG)volume * s0.volume) / 100UL);
+                std::string utf8 = WideToUtf8(s0.text);
+                char header[288];
+                snprintf(header, sizeof(header),
+                         "{\"voice_profile\":\"%s\",\"rate\":%ld,\"pitch_adj\":%ld,\"volume\":%u,\"mono\":%s,\"char_mode\":%s,\"text\":\"",
+                         m_voiceProfile.c_str(), effRate, s0.pitchAdj, effVol,
+                         outMono ? "true" : "false", isCharMode ? "true" : "false");
                 req = std::string(header) + JsonEscape(utf8) + "\"}\n";
             } else {
-                char header[192];
-                snprintf(header, sizeof(header), "{\"voice_profile\":\"%s\",\"rate\":%ld,\"volume\":%u,\"segments\":[",
-                         m_voiceProfile.c_str(), rate, (unsigned)volume);
+                char header[224];
+                snprintf(header, sizeof(header),
+                         "{\"voice_profile\":\"%s\",\"rate\":%ld,\"volume\":%u,\"mono\":%s,\"segments\":[",
+                         m_voiceProfile.c_str(), rate, (unsigned)volume, outMono ? "true" : "false");
                 req = header;
                 for (size_t i = 0; i < act.segs.size(); ++i) {
                     if (i > 0) req += ",";
-                    bool segChar = act.segs[i].spell || (act.segs[i].text.size() == 1);
-                    req += "{\"char_mode\":";
-                    req += (segChar ? "true" : "false");
-                    req += ",\"text\":\"";
-                    req += JsonEscape(WideToUtf8(act.segs[i].text));
+                    const auto& si = act.segs[i];
+                    bool segChar = si.spell || (si.text.size() == 1);
+                    char shdr[128];
+                    snprintf(shdr, sizeof(shdr),
+                             "{\"char_mode\":%s,\"rate_adj\":%ld,\"pitch_adj\":%ld,\"volume\":%lu,\"text\":\"",
+                             segChar ? "true" : "false", si.rateAdj, si.pitchAdj, si.volume);
+                    req += shdr;
+                    req += JsonEscape(WideToUtf8(si.text));
                     req += "\"}";
                 }
                 req += "]}\n";
@@ -415,7 +442,7 @@ public:
                 buf.resize(chunkLen);
                 if (!RecvExactAbortable(sock, buf.data(), (int)chunkLen, pOutputSite)) break;
 
-                if (!WritePcmSliced(pOutputSite, buf.data(), (ULONG)chunkLen, totalBytesWritten)) break;
+                if (!WritePcmSliced(pOutputSite, buf.data(), (ULONG)chunkLen, frameBytes, totalBytesWritten)) break;
             }
 
             if (pOutputSite->GetActions() & SPVES_ABORT) {
@@ -432,6 +459,7 @@ private:
     LONG m_cRef;
     ISpObjectToken* m_pToken;
     std::string m_voiceProfile;
+    bool m_forceMono;
 };
 
 class CAilinClassFactory : public IClassFactory {

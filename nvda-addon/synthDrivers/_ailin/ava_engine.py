@@ -342,12 +342,13 @@ class AvaEngine:
             lambda sub_clause: self._run_g2p_clause(sub_clause, is_cancelled),
         )
 
-    def _run_batch_stereo(self, spans, sonic_speed: float, volume: float, is_char_mode: bool, is_cancelled, profile: int = 0) -> bytes:
+    def _run_batch_stereo(self, spans, sonic_speed: float, volume: float, is_char_mode: bool, is_cancelled, profile: int = 0, force_mono: bool = False) -> bytes:
         if is_cancelled() or not spans:
             return b""
+        dsp_flags = (1 if is_char_mode else 0) | (2 if force_mono else 0)
         if self._x64 is not None:
             ok, pcm = self._x64.run_batch_stereo_pcm(
-                spans, sonic_speed=sonic_speed, sonic_pitch=1.0, volume=volume, is_char_mode=is_char_mode, profile=profile
+                spans, sonic_speed=sonic_speed, sonic_pitch=1.0, volume=volume, is_char_mode=dsp_flags, profile=profile
             )
             return pcm if (ok and not is_cancelled()) else b""
 
@@ -387,7 +388,7 @@ class AvaEngine:
         if not joined or is_cancelled():
             return b""
         return studio_filter.master_stereo_pcm16(
-            joined, SAMPLE_RATE, speed=sonic_speed, pitch=1.0, volume=volume, is_char_mode=is_char_mode, profile=profile
+            joined, SAMPLE_RATE, speed=sonic_speed, pitch=1.0, volume=volume, is_char_mode=dsp_flags, profile=profile
         )
 
     def synthesize_chunk_pcm16(
@@ -409,6 +410,9 @@ class AvaEngine:
         speak_punc: bool = False,
         is_cancelled=lambda: False,
         on_pcm=None,
+        append_terminal_mark: bool = True,
+        append_tail_silence: bool = True,
+        force_mono: bool = False,
     ) -> bytes:
         self.ensure_loaded(en_voice="ailin2")
         if is_cancelled():
@@ -422,14 +426,15 @@ class AvaEngine:
         user_pitch_st = max(-6.0, min(6.0, float(pitch_st)))
         fa_pitch_st = prof["fa_pitch_st"] + user_pitch_st
         en_pitch_st_val = prof["en_pitch_st"] + (user_pitch_st if en_pitch_st is None else max(-6.0, min(6.0, float(en_pitch_st))))
-        fa_pr = max(0.70, min(1.40, prof["fa_pitch_range"] * float(pitch_range)))
-        en_pr = max(0.70, min(1.40, prof["en_pitch_range"] * float(pitch_range)))
+        fa_pr = max(0.40, min(1.40, prof["fa_pitch_range"] * float(pitch_range)))
+        en_pr = max(0.40, min(1.40, prof["en_pitch_range"] * float(pitch_range)))
         vol = max(0.0, min(1.0, float(volume)))
 
         # 1. FAST PATH: Single-character Persian keyboard typing
         kb_repr1 = persian_keyboard.lookup_single_char_repr1(raw_text, default_lang=default_lang)
         if kb_repr1 is not None:
-            kb_key = f"KB|{prof_key}|{raw_text}|{target_speed:.2f}|{fa_pitch_st:.1f}|{fa_pr:.2f}|{vol:.2f}"
+            mono_tag = "M" if force_mono else "S"
+            kb_key = f"KB|{prof_key}|{mono_tag}|{raw_text}|{target_speed:.2f}|{fa_pitch_st:.1f}|{fa_pr:.2f}|{vol:.2f}"
             cached = self._kb_cache.get(kb_key)
             if cached is not None:
                 if on_pcm is not None:
@@ -453,6 +458,7 @@ class AvaEngine:
                     is_char_mode=True,
                     is_cancelled=is_cancelled,
                     profile=prof_id,
+                    force_mono=force_mono,
                 )
             if pcm and not is_cancelled():
                 self._kb_cache.put(kb_key, pcm)
@@ -495,6 +501,7 @@ class AvaEngine:
                     speak_punc=speak_punc,
                     is_cancelled=is_cancelled,
                     on_pcm=on_pcm,
+                    force_mono=force_mono,
                 )
                 if cpcm and not is_cancelled():
                     if spelled_parts is not None:
@@ -517,8 +524,9 @@ class AvaEngine:
 
         stripped_single = raw_text.strip()
         is_single_ascii = is_char_mode and len(stripped_single) == 1 and stripped_single.isascii() and stripped_single.isalnum()
+        mono_tag = "M" if force_mono else "S"
         if is_single_ascii:
-            kb_en_key = f"KBE|{prof_key}|{stripped_single}|{default_lang}|{target_speed:.2f}|{en_pitch_st_val:.1f}|{en_pr:.2f}|{vol:.2f}"
+            kb_en_key = f"KBE|{prof_key}|{mono_tag}|{stripped_single}|{default_lang}|{target_speed:.2f}|{en_pitch_st_val:.1f}|{en_pr:.2f}|{vol:.2f}"
             cached = self._kb_cache.get(kb_en_key)
             if cached is not None:
                 if on_pcm is not None:
@@ -534,8 +542,8 @@ class AvaEngine:
             compiled_dict = self._compiled_dict
 
         cache_key = None
-        if not is_single_ascii and len(cleaned_raw) <= 60 and not is_char_mode:
-            cache_key = f"{prof_key}|{cleaned_raw}|{default_lang}|{target_speed:.2f}|{fa_pitch_st:.1f}|{fa_pr:.2f}|{vol:.2f}"
+        if not is_single_ascii and len(cleaned_raw) <= 60 and not is_char_mode and append_terminal_mark and append_tail_silence:
+            cache_key = f"{prof_key}|{mono_tag}|{cleaned_raw}|{default_lang}|{target_speed:.2f}|{fa_pitch_st:.1f}|{fa_pr:.2f}|{vol:.2f}"
             cached = self._phrase_cache.get(cache_key)
             if cached is not None:
                 if on_pcm is not None:
@@ -551,7 +559,7 @@ class AvaEngine:
         norm = persian_normalizer.normalize(with_custom, convert_numbers=True)
         if not norm:
             return b""
-        with_mark = norm if is_char_mode else persian_normalizer.ensure_terminal_mark(norm)
+        with_mark = norm if (is_char_mode or not append_terminal_mark) else persian_normalizer.ensure_terminal_mark(norm)
         punct_chunks = persian_phonemes.split_punct_chunks(with_mark)
 
         with self._lock:
@@ -614,10 +622,11 @@ class AvaEngine:
                 is_char_mode=is_char_mode,
                 is_cancelled=is_cancelled,
                 profile=prof_id,
+                force_mono=force_mono,
             )
 
         if pcm and not is_cancelled():
-            if not is_char_mode:
+            if not is_char_mode and append_tail_silence:
                 # 80 ms clean zero-tail so WavePlayer / SAPI5 sinks never clip sentence endings
                 pcm = pcm + (b"\x00\x00\x00\x00" * 1920)
             if on_pcm is not None:

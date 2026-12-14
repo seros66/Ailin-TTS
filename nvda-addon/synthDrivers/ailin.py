@@ -338,8 +338,8 @@ class AilinSynthDriver(SynthDriver):
                 if char_mode
                 else persian_normalizer.split_sentences(
                     text_chunk,
-                    max_chunk_chars=65,
-                    first_chunk_max=45,
+                    max_chunk_chars=220,
+                    first_chunk_max=180,
                 )
             )
             if not chunks:
@@ -350,9 +350,13 @@ class AilinSynthDriver(SynthDriver):
             fa_pitch_range = self._pitch_range_from_inflection(cur_inflection)
             fa_vol = max(0, min(100, cur_volume)) / 100.0
 
-            for chunk in chunks:
+            last_idx = len(chunks) - 1
+            for ci, chunk in enumerate(chunks):
                 if is_cancelled():
                     return
+
+                is_last = (ci == last_idx)
+                has_punct_end = chunk.rstrip()[-1:] in ".!؟?…،,;؛:"
 
                 def _emit_pcm(pcm: bytes):
                     nonlocal saw_audio, pending_indexes
@@ -380,6 +384,8 @@ class AilinSynthDriver(SynthDriver):
                     number_mode=number_mode,
                     is_cancelled=is_cancelled,
                     on_pcm=_emit_pcm,
+                    append_terminal_mark=(is_last or has_punct_end),
+                    append_tail_silence=(is_last or has_punct_end),
                 )
                 if is_cancelled():
                     return

@@ -93,6 +93,24 @@ class TestAilinWindows(unittest.TestCase):
                 self.assertGreater(len(pcm), 9600, f"Empty/short PCM for voice {key}")
                 # Last 80 ms tail (1920*4 bytes) is clean zero-padding against end clipping
                 self.assertEqual(pcm[-1920 * 4 :], b"\x00" * (1920 * 4))
+
+            # Verify unbroken sentence chunking (no 4-5 word pauses inside a normal sentence)
+            long_sent = "درود بر شما کاربران عزیز که همیشه با صبر و حوصله ما را در این مسیر همراهی می‌کنید و نظرات ارزشمند خودتان را ارسال می‌فرمایید."
+            chunks = persian_normalizer.split_sentences(long_sent, max_chunk_chars=220, first_chunk_max=180)
+            self.assertEqual(len(chunks), 1, f"Unexpected mid-sentence split: {chunks}")
+
+            # Verify force_mono emits identical L/R without all-pass comb phase difference
+            pcm_mono = eng.synthesize_chunk_pcm16(
+                "سلام بر شما.",
+                fa_voice="velvet",
+                en_voice="velvet",
+                append_tail_silence=False,
+                force_mono=True,
+            )
+            self.assertGreater(len(pcm_mono), 4000)
+            import struct as _st
+            s_lr = _st.unpack(f"<{len(pcm_mono) // 2}h", pcm_mono)
+            self.assertEqual(s_lr[0::2], s_lr[1::2])
         finally:
             eng.close()
 

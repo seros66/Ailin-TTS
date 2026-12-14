@@ -417,7 +417,7 @@ class OrtX64Bridge:
                 float(sonic_speed),
                 float(sonic_pitch),
                 float(volume),
-                1 if is_char_mode else 0,
+                int(is_char_mode),
             )
         ]
         for tokens, stress, is_en, voice_id, neural_speed, pitch_shift, pitch_range in spans:

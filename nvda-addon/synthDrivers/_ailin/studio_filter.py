@@ -88,7 +88,7 @@ def master_stereo_pcm16(
         out_ptr = (ctypes.c_int16 * (max_frames * 2)).from_buffer(out_arr)
         frames = int(dll.ailin2_master_stereo_pcm16_profile(
             ptr, n, int(sample_rate), float(speed), float(pitch), float(volume),
-            1 if is_char_mode else 0, int(profile), out_ptr, max_frames,
+            int(is_char_mode), int(profile), out_ptr, max_frames,
         ))
         if frames <= 0:
             return b""

@@ -541,7 +541,7 @@ def _split_at_words(text: str, max_len: int, out: list):
     words = [w for w in text.split(" ") if w]
     buf = []
     buf_len = 0
-    soft_min = max(18, int(max_len * 0.55))
+    soft_min = max(18, int(max_len * 0.55)) if max_len < 120 else max(95, int(max_len * 0.70))
     for w in words:
         wlen = len(w)
         if wlen > max_len:
