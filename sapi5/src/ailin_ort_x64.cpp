@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 #include <algorithm>
-#include "ailin2_dsp.h"
+#include "ailin_dsp.h"
 
 namespace {
 
@@ -335,7 +335,7 @@ struct SpanJob {
     std::vector<int64_t> stress;
 };
 
-int run_tts_span_float(OrtCtx& ctx, const SpanJob& job, std::vector<float>& out_wave) {
+int run_tts_span_float(OrtCtx& ctx, const SpanJob& job, int profile, std::vector<float>& out_wave) {
     out_wave.clear();
     if (job.tokens.empty() || job.tokens.size() != job.stress.size()) return 0;
     if (ctx.is_cancelled()) return 2;
@@ -390,7 +390,7 @@ int run_tts_span_float(OrtCtx& ctx, const SpanJob& job, std::vector<float>& out_
     if (ctx.is_cancelled()) return 2;
 
     int s0 = 0, slen = n_samples;
-    ailin2_clean_span(wave.data(), n_samples, kSampleRate, job.is_en, &s0, &slen);
+    ailin2_clean_span_profile(wave.data(), n_samples, kSampleRate, job.is_en, profile, &s0, &slen);
     if (slen > 0 && s0 >= 0 && s0 + slen <= n_samples) {
         out_wave.assign(wave.begin() + s0, wave.begin() + s0 + slen);
     }
@@ -400,6 +400,7 @@ int run_tts_span_float(OrtCtx& ctx, const SpanJob& job, std::vector<float>& out_
 int run_batch_stereo(
     OrtCtx& ctx,
     const std::vector<SpanJob>& jobs,
+    int profile,
     float sonic_speed,
     float sonic_pitch,
     float volume,
@@ -412,7 +413,7 @@ int run_batch_stereo(
     std::vector<float> span_w;
     for (size_t i = 0; i < jobs.size(); ++i) {
         if (ctx.is_cancelled()) return 2;
-        int rc = run_tts_span_float(ctx, jobs[i], span_w);
+        int rc = run_tts_span_float(ctx, jobs[i], profile, span_w);
         if (rc != 0) return rc;
         if (!span_w.empty()) {
             if (!joined.empty()) {
@@ -427,9 +428,9 @@ int run_batch_stereo(
     int n_mono = static_cast<int>(joined.size());
     int max_frames = ailin2_master_max_frames(n_mono, sonic_speed, sonic_pitch);
     pcm_stereo_out.resize(static_cast<size_t>(max_frames) * 2);
-    int out_frames = ailin2_master_stereo_pcm16(
+    int out_frames = ailin2_master_stereo_pcm16_profile(
         joined.data(), n_mono, kSampleRate,
-        sonic_speed, sonic_pitch, volume, is_char_mode,
+        sonic_speed, sonic_pitch, volume, is_char_mode, profile,
         pcm_stereo_out.data(), max_frames
     );
     pcm_stereo_out.resize(static_cast<size_t>(std::max(0, out_frames)) * 2);
@@ -558,22 +559,49 @@ int main() {
             } else {
                 if (!send_err(ctx.last_err)) break;
             }
-        } else if (cmd == 'B') {
-            struct BatchHdr {
-                uint32_t n_spans;
-                float sonic_speed;
-                float sonic_pitch;
-                float volume;
-                int32_t is_char_mode;
-            } hdr{};
-            if (!read_exact(&hdr, sizeof(hdr))) break;
-            if (hdr.n_spans > 256) {
+        } else if (cmd == 'B' || cmd == 'V') {
+            uint32_t n_spans = 0;
+            int32_t profile = 0;
+            float sonic_speed = 1.0f, sonic_pitch = 1.0f, volume = 1.0f;
+            int32_t is_char_mode = 0;
+            if (cmd == 'V') {
+                struct BatchProfHdr {
+                    uint32_t n_spans;
+                    int32_t profile;
+                    float sonic_speed;
+                    float sonic_pitch;
+                    float volume;
+                    int32_t is_char_mode;
+                } hdr{};
+                if (!read_exact(&hdr, sizeof(hdr))) break;
+                n_spans = hdr.n_spans;
+                profile = hdr.profile;
+                sonic_speed = hdr.sonic_speed;
+                sonic_pitch = hdr.sonic_pitch;
+                volume = hdr.volume;
+                is_char_mode = hdr.is_char_mode;
+            } else {
+                struct BatchHdr {
+                    uint32_t n_spans;
+                    float sonic_speed;
+                    float sonic_pitch;
+                    float volume;
+                    int32_t is_char_mode;
+                } hdr{};
+                if (!read_exact(&hdr, sizeof(hdr))) break;
+                n_spans = hdr.n_spans;
+                sonic_speed = hdr.sonic_speed;
+                sonic_pitch = hdr.sonic_pitch;
+                volume = hdr.volume;
+                is_char_mode = hdr.is_char_mode;
+            }
+            if (n_spans > 256) {
                 if (!send_err("Too many spans")) break;
                 continue;
             }
-            std::vector<SpanJob> jobs(hdr.n_spans);
+            std::vector<SpanJob> jobs(n_spans);
             bool bad = false;
-            for (uint32_t i = 0; i < hdr.n_spans; ++i) {
+            for (uint32_t i = 0; i < n_spans; ++i) {
                 struct SpanHdr {
                     uint32_t n_tok;
                     int32_t is_en;
@@ -601,7 +629,7 @@ int main() {
             }
             if (bad) break;
 
-            int rc = run_batch_stereo(ctx, jobs, hdr.sonic_speed, hdr.sonic_pitch, hdr.volume, hdr.is_char_mode, pcm_out);
+            int rc = run_batch_stereo(ctx, jobs, profile, sonic_speed, sonic_pitch, volume, is_char_mode, pcm_out);
             uint8_t st = static_cast<uint8_t>(rc);
             if (rc == 0) {
                 uint32_t pcm_bytes = static_cast<uint32_t>(pcm_out.size() * sizeof(int16_t));

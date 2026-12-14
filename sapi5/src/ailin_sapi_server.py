@@ -1,4 +1,4 @@
-"""Local TCP server for Ailin 2 SAPI 5 TTS Engine (Voice #5: Trio Pro Velvet, 24 kHz Stereo)."""
+"""Local TCP server for Ailin (آیلین) SAPI 5 TTS Engine (5 Voices, 24 kHz Stereo)."""
 
 from collections import OrderedDict
 import ctypes
@@ -16,17 +16,17 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-from _ailin2 import ava_engine
-from _ailin2 import persian_normalizer
+from _ailin import ava_engine
+from _ailin import persian_normalizer
 
 HOST = "127.0.0.1"
-PORT = 50556
+PORT = 50557
 IDLE_TIMEOUT_SEC = 600.0
 CACHE_MAX_ITEMS = 512
 CACHE_MAX_TEXT_LEN = 80
 LEAD_AHEAD_RESUME_SEC = 2.0
 PCM_BYTES_PER_SEC = float(ava_engine.SAMPLE_RATE * 4)  # 24 kHz 16-bit Stereo = 96,000 B/s
-SERVER_MUTEX_NAME = "Local\\Ailin2Sapi5ServerMutex"
+SERVER_MUTEX_NAME = "Local\\AilinSapi5ServerMutex"
 ERROR_ALREADY_EXISTS = 183
 
 _state_lock = threading.Lock()
@@ -42,16 +42,33 @@ _cache_lock = threading.Lock()
 _pcm_cache: OrderedDict = OrderedDict()
 
 
+class _SECURITY_ATTRIBUTES(ctypes.Structure):
+    _fields_ = [
+        ("nLength", wintypes.DWORD),
+        ("lpSecurityDescriptor", ctypes.c_void_p),
+        ("bInheritHandle", wintypes.BOOL),
+    ]
+
+
 def _acquire_single_instance_mutex():
     try:
         k32 = ctypes.windll.kernel32
+        adv = ctypes.windll.advapi32
         k32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, ctypes.c_wchar_p]
         k32.CreateMutexW.restype = ctypes.c_void_p
         k32.GetLastError.argtypes = []
         k32.GetLastError.restype = wintypes.DWORD
         k32.CloseHandle.argtypes = [ctypes.c_void_p]
         k32.CloseHandle.restype = wintypes.BOOL
-        handle = k32.CreateMutexW(None, False, SERVER_MUTEX_NAME)
+
+        # Permissive NULL DACL so Admin installer, UIAccess Narrator, and standard apps share the mutex cleanly
+        sa_ptr = None
+        sd_buf = ctypes.create_string_buffer(64)
+        if adv.InitializeSecurityDescriptor(sd_buf, 1) and adv.SetSecurityDescriptorDacl(sd_buf, True, None, False):
+            sa = _SECURITY_ATTRIBUTES(ctypes.sizeof(_SECURITY_ATTRIBUTES), ctypes.addressof(sd_buf), False)
+            sa_ptr = ctypes.byref(sa)
+
+        handle = k32.CreateMutexW(sa_ptr, False, SERVER_MUTEX_NAME)
         if handle and k32.GetLastError() == ERROR_ALREADY_EXISTS:
             k32.CloseHandle(handle)
             return None
@@ -139,10 +156,10 @@ def _read_request_line(conn: socket.socket):
     return json.loads(line)
 
 
-def _lookup_cache(cache_key_data, speed: float, volume: float):
+def _lookup_cache(cache_key_data, voice_profile: str, speed: float, volume: float):
     if cache_key_data is None:
         return None, None
-    cache_key = (cache_key_data, round(speed, 3), round(volume, 2))
+    cache_key = (cache_key_data, voice_profile, round(speed, 3), round(volume, 2))
     with _cache_lock:
         cached = _pcm_cache.get(cache_key)
         if cached is not None:
@@ -152,7 +169,7 @@ def _lookup_cache(cache_key_data, speed: float, volume: float):
 
 def _process_job(engine: ava_engine.AvaEngine, job):
     global _active_conn, _active_gen
-    my_gen, conn, segments, cache_key_data, speed, volume = job
+    my_gen, conn, segments, cache_key_data, voice_profile, speed, volume = job
 
     def is_cancelled() -> bool:
         return _current_gen != my_gen or _shutdown_event.is_set()
@@ -161,7 +178,7 @@ def _process_job(engine: ava_engine.AvaEngine, job):
         if is_cancelled():
             return
 
-        cache_key, cached = _lookup_cache(cache_key_data, speed, volume)
+        cache_key, cached = _lookup_cache(cache_key_data, voice_profile, speed, volume)
         if cached is not None:
             if not is_cancelled():
                 conn.sendall(struct.pack("<I", len(cached)) + cached)
@@ -229,6 +246,8 @@ def _process_job(engine: ava_engine.AvaEngine, job):
                     pitch_st=0.0,
                     pitch_range=1.0,
                     volume=volume,
+                    fa_voice=voice_profile,
+                    en_voice=voice_profile,
                     default_lang="FA",
                     is_char_mode=seg_char_mode,
                     enable_emojis=use_emojis,
@@ -261,10 +280,10 @@ def _process_job(engine: ava_engine.AvaEngine, job):
 
 def _worker_loop():
     global _pending_job, _active_conn, _active_gen
-    engine = ava_engine.AvaEngine(os.path.join(HERE, "_ailin2"))
+    engine = ava_engine.AvaEngine(os.path.join(HERE, "_ailin"))
     _engine_ref[0] = engine
     try:
-        engine.prewarm()
+        engine.prewarm(fa_voice="velvet", en_voice="velvet")
     except Exception:
         pass
 
@@ -315,7 +334,7 @@ def main():
         srv.bind((HOST, PORT))
         srv.listen(16)
 
-        worker = threading.Thread(target=_worker_loop, name="Ailin2SapiWorker", daemon=True)
+        worker = threading.Thread(target=_worker_loop, name="AilinSapiWorker", daemon=True)
         worker.start()
 
         last_activity = time.monotonic()
@@ -416,10 +435,12 @@ def main():
             total_len = sum(len(t) for t, _ in segments)
             cache_key_data = tuple(segments) if total_len <= CACHE_MAX_TEXT_LEN else None
 
+            raw_vp = str(req.get("voice_profile", "velvet")).lower()
+            voice_profile = raw_vp if raw_vp in ("velvet", "classic", "legacy", "ailin4", "ailin5") else "velvet"
             speed = _speed_from_sapi_rate(req.get("rate", 0))
             volume = max(0, min(100, int(req.get("volume", 100)))) / 100.0
 
-            _, cached = _lookup_cache(cache_key_data, speed, volume)
+            _, cached = _lookup_cache(cache_key_data, voice_profile, speed, volume)
             if cached is not None:
                 superseded = None
                 with _job_cond:
@@ -445,7 +466,7 @@ def main():
                 _request_engine_cancel()
                 if _pending_job is not None:
                     superseded = _pending_job[1]
-                _pending_job = (gen, conn, segments, cache_key_data, speed, volume)
+                _pending_job = (gen, conn, segments, cache_key_data, voice_profile, speed, volume)
                 _job_cond.notify()
 
             if superseded is not None:

@@ -1,12 +1,12 @@
 [Setup]
-AppId={{A2220001-5A91-4E2B-9C10-A22200000001}
-AppName=Ailin 2 Persian SAPI5 Voice
-AppVersion=2.0.0
-AppPublisher=Ailin TTS
-DefaultDirName={autopf}\Ailin2Sapi5
-DefaultGroupName=Ailin 2 Persian SAPI5 Voice
+AppId={{A1110001-5A91-4E2B-9C10-A11100000001}
+AppName=Ailin Persian SAPI5 Voice
+AppVersion=1.2.0
+AppPublisher=seros shekari
+DefaultDirName={autopf}\AilinSapi5
+DefaultGroupName=Ailin Persian SAPI5 Voice
 OutputDir=dist
-OutputBaseFilename=Ailin2Sapi5Setup
+OutputBaseFilename=Ailin-Sapi5-Setup
 Compression=lzma2/normal
 SolidCompression=yes
 ArchitecturesAllowed=x64compatible
@@ -18,12 +18,12 @@ RestartApplications=no
 
 [Files]
 Source: "build\stage\python\*"; DestDir: "{app}\python"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "build\stage\ailin2_sapi_server.py"; DestDir: "{app}"; Flags: ignoreversion
-Source: "build\stage\_ailin2\*"; DestDir: "{app}\_ailin2"; Excludes: "__pycache__\*"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "build\stage\x64\ailin2_sapi5.dll"; DestDir: "{app}\x64"; Flags: ignoreversion regserver
+Source: "build\stage\ailin_sapi_server.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "build\stage\_ailin\*"; DestDir: "{app}\_ailin"; Excludes: "__pycache__\*"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "build\stage\x64\ailin_sapi5.dll"; DestDir: "{app}\x64"; Flags: ignoreversion regserver
 
 [UninstallRun]
-Filename: "{sys}\regsvr32.exe"; Parameters: "/u /s ""{app}\x64\ailin2_sapi5.dll"""; Flags: runhidden
+Filename: "{sys}\regsvr32.exe"; Parameters: "/u /s ""{app}\x64\ailin_sapi5.dll"""; Flags: runhidden
 
 [Code]
 var
@@ -35,9 +35,9 @@ var
   ResultCode: Integer;
   Lines: TArrayOfString;
 begin
-  DoneFlag := ExpandConstant('{tmp}\ailin2_copy_done.flag');
-  PidFile := ExpandConstant('{tmp}\ailin2_guard_pid.txt');
-  ScriptFile := ExpandConstant('{tmp}\ailin2_mutex_guard.ps1');
+  DoneFlag := ExpandConstant('{tmp}\ailin_copy_done.flag');
+  PidFile := ExpandConstant('{tmp}\ailin_guard_pid.txt');
+  ScriptFile := ExpandConstant('{tmp}\ailin_mutex_guard.ps1');
   DeleteFile(DoneFlag);
   DeleteFile(PidFile);
   MutexGuardPid := 0;
@@ -47,7 +47,7 @@ begin
     '$doneFlag = "' + DoneFlag + '"' + #13#10 +
     '$pidFile = "' + PidFile + '"' + #13#10 +
     '$created = $false' + #13#10 +
-    '$mtx = New-Object System.Threading.Mutex($false, "Local\Ailin2Sapi5ServerMutex", [ref]$created)' + #13#10 +
+    '$mtx = New-Object System.Threading.Mutex($false, "Local\AilinSapi5ServerMutex", [ref]$created)' + #13#10 +
     'try { $mtx.WaitOne(2000) | Out-Null } catch {}' + #13#10 +
     '[System.IO.File]::WriteAllText($pidFile, "$PID", [System.Text.UTF8Encoding]::new($false))' + #13#10 +
     '$deadline = (Get-Date).AddSeconds(45)' + #13#10 +
@@ -76,11 +76,11 @@ var
   DoneFlag, AppDir, PyExe, SrvPy, WaitScript: String;
   ResultCode: Integer;
 begin
-  DoneFlag := ExpandConstant('{tmp}\ailin2_copy_done.flag');
+  DoneFlag := ExpandConstant('{tmp}\ailin_copy_done.flag');
   SaveStringToFile(DoneFlag, 'done', False);
   if MutexGuardPid > 0 then
   begin
-    WaitScript := ExpandConstant('{tmp}\ailin2_wait_guard.ps1');
+    WaitScript := ExpandConstant('{tmp}\ailin_wait_guard.ps1');
     SaveStringToFile(WaitScript,
       'try { $p = Get-Process -Id ' + IntToStr(MutexGuardPid) + ' -EA Stop; $p.WaitForExit(3000) | Out-Null } catch {}',
       False);
@@ -90,15 +90,15 @@ begin
     DeleteFile(WaitScript);
     MutexGuardPid := 0;
   end;
-  DeleteFile(ExpandConstant('{tmp}\ailin2_mutex_guard.ps1'));
-  DeleteFile(ExpandConstant('{tmp}\ailin2_guard_pid.txt'));
+  DeleteFile(ExpandConstant('{tmp}\ailin_mutex_guard.ps1'));
+  DeleteFile(ExpandConstant('{tmp}\ailin_guard_pid.txt'));
   DeleteFile(DoneFlag);
 
   if LaunchNewServer then
   begin
     AppDir := ExpandConstant('{app}');
     PyExe := AppDir + '\python\pythonw.exe';
-    SrvPy := AppDir + '\ailin2_sapi_server.py';
+    SrvPy := AppDir + '\ailin_sapi_server.py';
     if FileExists(PyExe) and FileExists(SrvPy) then
     begin
       Exec(PyExe, '"' + SrvPy + '"', AppDir, SW_HIDE, ewNoWait, ResultCode);
@@ -106,39 +106,41 @@ begin
   end;
 end;
 
-procedure EvictAilin2Locks(IsInstall: Boolean);
+procedure EvictAilinLocks(IsInstall: Boolean);
 var
   ResultCode: Integer;
   ScriptFile, AppDir, PsScript: String;
 begin
   AppDir := ExpandConstant('{app}');
-  ScriptFile := ExpandConstant('{tmp}\evict_ailin2_locks.ps1');
+  ScriptFile := ExpandConstant('{tmp}\evict_ailin_locks.ps1');
 
   PsScript :=
     '$ErrorActionPreference = "SilentlyContinue"' + #13#10 +
     '$appDir = "' + AppDir + '"' + #13#10 +
-    'try {' + #13#10 +
-    '  $tcp = New-Object System.Net.Sockets.TcpClient' + #13#10 +
-    '  $ar = $tcp.BeginConnect("127.0.0.1", 50556, $null, $null)' + #13#10 +
-    '  if ($ar.AsyncWaitHandle.WaitOne(200, $false) -and $tcp.Connected) {' + #13#10 +
-    '    $tcp.EndConnect($ar)' + #13#10 +
-    '    $bytes = [System.Text.Encoding]::UTF8.GetBytes(''{"cmd":"shutdown"}'' + "`n")' + #13#10 +
-    '    $stream = $tcp.GetStream()' + #13#10 +
-    '    $stream.Write($bytes, 0, $bytes.Length)' + #13#10 +
-    '    $stream.Flush()' + #13#10 +
-    '    Start-Sleep -Milliseconds 150' + #13#10 +
-    '  }' + #13#10 +
-    '  $tcp.Close()' + #13#10 +
-    '} catch {}' + #13#10 +
-    'Get-CimInstance Win32_Process -Filter "Name=''pythonw.exe''" | Where-Object { $_.CommandLine -like "*ailin2_sapi_server.py*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }' + #13#10 +
-    'Get-CimInstance Win32_Process -Filter "Name=''ailin2_ort_x64.exe''" | Where-Object { $_.ExecutablePath -like "*Ailin2Sapi5*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }' + #13#10 +
+    'foreach ($port in @(50557, 50556)) {' + #13#10 +
+    '  try {' + #13#10 +
+    '    $tcp = New-Object System.Net.Sockets.TcpClient' + #13#10 +
+    '    $ar = $tcp.BeginConnect("127.0.0.1", $port, $null, $null)' + #13#10 +
+    '    if ($ar.AsyncWaitHandle.WaitOne(180, $false) -and $tcp.Connected) {' + #13#10 +
+    '      $tcp.EndConnect($ar)' + #13#10 +
+    '      $bytes = [System.Text.Encoding]::UTF8.GetBytes(''{"cmd":"shutdown"}'' + "`n")' + #13#10 +
+    '      $stream = $tcp.GetStream()' + #13#10 +
+    '      $stream.Write($bytes, 0, $bytes.Length)' + #13#10 +
+    '      $stream.Flush()' + #13#10 +
+    '      Start-Sleep -Milliseconds 120' + #13#10 +
+    '    }' + #13#10 +
+    '    $tcp.Close()' + #13#10 +
+    '  } catch {}' + #13#10 +
+    '}' + #13#10 +
+    'Get-CimInstance Win32_Process -Filter "Name=''pythonw.exe''" | Where-Object { $_.CommandLine -like "*ailin*sapi_server.py*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }' + #13#10 +
+    'Get-CimInstance Win32_Process -Filter "Name=''ailin2_ort_x64.exe''" | Where-Object { $_.ExecutablePath -like "*Ailin*Sapi5*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }' + #13#10 +
     'Start-Sleep -Milliseconds 200' + #13#10 +
     '$root = [System.IO.Path]::GetPathRoot($appDir)' + #13#10 +
-    '$trashDir = Join-Path $root "ProgramData\Ailin2Sapi5_old"' + #13#10 +
+    '$trashDir = Join-Path $root "ProgramData\AilinSapi5_old"' + #13#10 +
     'if (-not (Test-Path $trashDir)) { New-Item -ItemType Directory -Force -Path $trashDir | Out-Null }' + #13#10 +
     'Get-ChildItem -Path $trashDir -File | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force }' + #13#10 +
-    'if (-not ("Ailin2Kernel32" -as [type])) {' + #13#10 +
-    '  Add-Type -TypeDefinition ''using System; using System.Runtime.InteropServices; public class Ailin2Kernel32 { [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] public static extern bool MoveFileEx(string lpExistingFileName, string lpNewFileName, int dwFlags); }''' + #13#10 +
+    'if (-not ("AilinKernel32" -as [type])) {' + #13#10 +
+    '  Add-Type -TypeDefinition ''using System; using System.Runtime.InteropServices; public class AilinKernel32 { [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] public static extern bool MoveFileEx(string lpExistingFileName, string lpNewFileName, int dwFlags); }''' + #13#10 +
     '}' + #13#10 +
     'if (Test-Path $appDir) {' + #13#10 +
     '  Get-ChildItem -Path $appDir -Recurse -File | Where-Object { $_.Extension -in ".dll",".exe",".pyd",".onnx" } | ForEach-Object {' + #13#10 +
@@ -149,8 +151,8 @@ begin
     '    } catch { $locked = $true }' + #13#10 +
     '    if ($locked) {' + #13#10 +
     '      $dest = Join-Path $trashDir ([Guid]::NewGuid().ToString("N") + "_" + $_.Name)' + #13#10 +
-    '      if ([Ailin2Kernel32]::MoveFileEx($_.FullName, $dest, 1)) {' + #13#10 +
-    '        [Ailin2Kernel32]::MoveFileEx($dest, $null, 4) | Out-Null' + #13#10 +
+    '      if ([AilinKernel32]::MoveFileEx($_.FullName, $dest, 1)) {' + #13#10 +
+    '        [AilinKernel32]::MoveFileEx($dest, $null, 4) | Out-Null' + #13#10 +
     '      }' + #13#10 +
     '    }' + #13#10 +
     '  }' + #13#10 +
@@ -168,7 +170,7 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
-  EvictAilin2Locks(True);
+  EvictAilinLocks(True);
   NeedsRestart := False;
   Result := '';
 end;
@@ -190,6 +192,6 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then
   begin
-    EvictAilin2Locks(False);
+    EvictAilinLocks(False);
   end;
 end;
