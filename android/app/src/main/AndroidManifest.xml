@@ -1,11 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
     <application
         android:name=".AvaApp"
         android:allowBackup="true"
         android:icon="@drawable/ic_launcher"
         android:label="@string/app_name"
+        android:largeHeap="true"
         android:roundIcon="@drawable/ic_launcher"
         android:supportsRtl="true"
         android:theme="@style/Theme.Ava">
@@ -28,6 +31,7 @@
 
         <service
             android:name=".tts.AvaTtsService"
+            android:directBootAware="true"
             android:exported="true"
             android:label="@string/tts_engine_name">
             <intent-filter>
@@ -39,8 +43,21 @@
                 android:resource="@xml/tts_engine" />
         </service>
 
+        <receiver
+            android:name=".tts.AvaBootReceiver"
+            android:directBootAware="true"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <activity
             android:name=".tts.CheckVoiceDataActivity"
+            android:directBootAware="true"
             android:exported="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar">
             <intent-filter>
@@ -51,6 +68,7 @@
 
         <activity
             android:name=".tts.GetSampleTextActivity"
+            android:directBootAware="true"
             android:exported="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar">
             <intent-filter>

@@ -19,11 +19,11 @@ import ir.seros.ailin2.ui.theme.AvaIcons
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -61,78 +61,68 @@ fun DictionaryScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Button(
-            onClick = { showAddDialog = true },
-            colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.accentInk),
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 52.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(AvaIcons.Add, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text("افزودن کلمه", fontSize = 15.sp, fontWeight = FontWeight.Bold)
-        }
-
-        ExpandableCard(
-            title = "ورودی و خروجی",
-            subtitle = "پشتیبان‌گیری یا بازیابی فایل JSON",
-            initiallyExpanded = false,
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            Button(
+                onClick = { showAddDialog = true },
+                colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.accentInk),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp),
             ) {
-                OutlinedButton(
-                    onClick = onExport,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.5.dp, c.line),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 46.dp),
-                ) {
-                    Icon(AvaIcons.Upload, contentDescription = null, tint = c.ink)
-                    Spacer(Modifier.width(6.dp))
-                    Text("خروجی", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = c.ink)
-                }
-                OutlinedButton(
-                    onClick = onImport,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.5.dp, c.line),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 46.dp),
-                ) {
-                    Icon(AvaIcons.Download, contentDescription = null, tint = c.ink)
-                    Spacer(Modifier.width(6.dp))
-                    Text("ورودی", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = c.ink)
-                }
+                Icon(AvaIcons.Add, contentDescription = null)
+                Spacer(Modifier.width(6.dp))
+                Text("افزودن کلمه", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            }
+            OutlinedButton(
+                onClick = onImport,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, c.line),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .semantics { contentDescription = "وارد کردن واژه‌نامه" },
+            ) {
+                Icon(AvaIcons.Download, contentDescription = null, tint = c.ink)
+            }
+            OutlinedButton(
+                onClick = onExport,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, c.line),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .semantics { contentDescription = "خروجی گرفتن از واژه‌نامه" },
+            ) {
+                Icon(AvaIcons.Upload, contentDescription = null, tint = c.ink)
             }
         }
 
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            items(entries, key = { it.source }) { item ->
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = c.card,
-                    border = BorderStroke(1.5.dp, c.line),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 64.dp)
-                        .clickable { editingEntry = item },
-                ) {
+        if (entries.isEmpty()) {
+            Text(
+                text = "واژه‌ای ثبت نشده است.",
+                fontSize = 14.sp,
+                color = c.muted,
+                modifier = Modifier.padding(vertical = 20.dp),
+            )
+        } else {
+            LazyColumn(modifier = Modifier.weight(1f)) {
+                items(entries, key = { it.source }) { item ->
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .clickable { editingEntry = item }
+                            .padding(vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "${item.source}  ←  ${item.replacement}",
-                                fontSize = 15.5.sp,
+                                text = "${item.source} ← ${item.replacement}",
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = c.ink,
                             )
@@ -149,14 +139,6 @@ fun DictionaryScreen(
                             Icon(AvaIcons.VolumeUp, contentDescription = null, tint = c.accent)
                         }
                         IconButton(
-                            onClick = { editingEntry = item },
-                            modifier = Modifier
-                                .size(44.dp)
-                                .semantics { contentDescription = "ویرایش ${item.source}" },
-                        ) {
-                            Icon(AvaIcons.Edit, contentDescription = null, tint = c.ink)
-                        }
-                        IconButton(
                             onClick = { onDelete(item.source) },
                             modifier = Modifier
                                 .size(44.dp)
@@ -165,6 +147,7 @@ fun DictionaryScreen(
                             Icon(AvaIcons.Delete, contentDescription = null, tint = c.muted)
                         }
                     }
+                    HorizontalDivider(color = c.line)
                 }
             }
         }

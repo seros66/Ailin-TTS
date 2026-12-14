@@ -67,7 +67,7 @@ object AvaKeyboardPhonemes {
         '۶' to "SeS", '٦' to "SeS",
         '۷' to "haft", '٧' to "haft",
         '۸' to "haSt", '٨' to "haSt",
-        '۹' to "noh", '٩' to "noh",
+        '۹' to "nOh", '٩' to "nOh",
 
         '\u200c' to "nim fAsele",
         '\u064e' to "fathe",
@@ -129,6 +129,8 @@ object AvaKeyboardPhonemes {
         '£' to "pond",
         '÷' to "taqsim",
         '×' to "zarb",
+        '−' to "manfi",
+        '±' to "mosbat va manfi",
         '°' to "daraje",
     )
 
@@ -142,7 +144,7 @@ object AvaKeyboardPhonemes {
         '6' to "SeS",
         '7' to "haft",
         '8' to "haSt",
-        '9' to "noh",
+        '9' to "nOh",
     )
 
     fun isSingleKeyboardChar(raw: String): Boolean {

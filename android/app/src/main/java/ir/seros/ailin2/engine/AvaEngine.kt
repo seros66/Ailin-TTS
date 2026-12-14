@@ -1,6 +1,8 @@
 package ir.seros.ailin2.engine
 
+import android.app.ActivityManager
 import android.content.Context
+import android.os.UserManager
 import android.util.LruCache
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
@@ -17,11 +19,10 @@ import java.nio.LongBuffer
 import kotlin.math.abs
 
 /**
- * Single-Voice Bilingual Offline TTS Engine for Ailin 2 (Voice #5: Trio Pro Velvet):
- * - Uses full-precision FP32 `tiny-ava-v2.onnx` with unified 84-symbol FA+EN IPA table
- * - Hybrid speaker slots: slot 4 (Persian `-0.3 st`, range `1.06`) & slot 5 (English `-2.55 st`, range `0.86`)
+ * Multi-Profile Bilingual Offline TTS Engine for Ailin:
+ * - Supports 3 selectable voice profiles (Velvet, Classic v1.0, Legacy v1 Hybrid 33) on unified FP32 `tiny-ava-v2.onnx`
  * - Seamless inline Persian (ByT5 KV-Cache G2P + fa_lexicon) + English (embedded eSpeak NG 1.52.0 `en-us`)
- * - Native C++ DSP pipeline outputting 24 kHz 16-bit Stereo (Wiener de-hiss, EN frequency match, zero-echo all-pass stereo)
+ * - Native C++ DSP pipeline outputting 24 kHz 16-bit Stereo with profile-specific acoustic voicing
  */
 class AvaEngine private constructor(private val appContext: Context) {
 
@@ -32,12 +33,6 @@ class AvaEngine private constructor(private val appContext: Context) {
         private const val MAX_TOKENS = 512
         private const val MAX_NEURAL_SPEED = 1.30f
         private const val MIN_NEURAL_SPEED = 0.75f
-        private const val TRIO_FA_VOICE_ID = 4L
-        private const val TRIO_EN_VOICE_ID = 5L
-        private const val FA_BASE_PITCH_ST = -0.3f
-        private const val EN_BASE_PITCH_ST = -2.55f
-        private const val FA_BASE_PITCH_RANGE = 1.06f
-        private const val EN_BASE_PITCH_RANGE = 0.86f
         private const val SPAN_GAP_SAMPLES = 240 // 10 ms @ 24 kHz
 
         @Volatile
@@ -80,59 +75,78 @@ class AvaEngine private constructor(private val appContext: Context) {
             val env = OrtEnvironment.getEnvironment()
             ortEnv = env
             val cores = Runtime.getRuntime().availableProcessors()
+            val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            val memInfo = ActivityManager.MemoryInfo().also { runCatching { am?.getMemoryInfo(it) } }
+            val isLowRam = (am?.isLowRamDevice == true) ||
+                (memInfo.totalMem > 0L && memInfo.totalMem <= 3L * 1024L * 1024L * 1024L)
+            val optLevel = if (isLowRam) {
+                OrtSession.SessionOptions.OptLevel.BASIC_OPT
+            } else {
+                OrtSession.SessionOptions.OptLevel.ALL_OPT
+            }
 
+            // Autoregressive ByT5 decoder is latency-sensitive and runs faster single-threaded without barrier overhead
             val g2pOpts = OrtSession.SessionOptions().apply {
-                setIntraOpNumThreads(cores.coerceIn(1, 2))
+                setIntraOpNumThreads(1)
                 setInterOpNumThreads(1)
-                setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+                setOptimizationLevel(optLevel)
             }
             val ttsOpts = OrtSession.SessionOptions().apply {
-                setIntraOpNumThreads(cores.coerceIn(2, 4))
+                setIntraOpNumThreads(if (isLowRam) cores.coerceIn(1, 2) else cores.coerceIn(2, 4))
                 setInterOpNumThreads(1)
-                setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+                setOptimizationLevel(optLevel)
             }
 
             val modelDir = ensureModelsOnDisk()
-            var enErr: Throwable? = null
-            val lexThread = Thread({
-                try {
-                    val espeakOk = Ailin2Native.isAvailable && Ailin2Native.nativeInitEspeak(modelDir.absolutePath)
-                    val espeakFn: ((String) -> String)? = if (espeakOk) Ailin2Native::nativeEspeakIpa else null
-                    appContext.assets.open("models/en/lexicon_en.tsv").use { stream ->
-                        enPhonemizer = AvaEnglishPhonemizer.loadFromStream(stream, espeakFn = espeakFn)
-                    }
-                    runCatching {
-                        appContext.assets.open("models/fa/fa_lexicon.tsv").use { stream ->
-                            AilinFaLexicon.loadFromStream(stream)
-                        }
-                    }
-                    runCatching {
-                        appContext.assets.open("models/fa/fa_emoji.tsv").use { stream ->
-                            AilinEmojiMapper.loadFromStream(stream)
-                        }
-                    }
-                } catch (t: Throwable) {
-                    enErr = t
+
+            val espeakOk = Ailin2Native.isAvailable && Ailin2Native.nativeInitEspeak(modelDir.absolutePath)
+            val espeakFn: ((String) -> String)? = if (espeakOk) Ailin2Native::nativeEspeakIpa else null
+            if (espeakFn != null) {
+                // Embedded eSpeak NG handles English directly; avoid burning ~40 MB heap on 125k-word HashMap
+                enPhonemizer = AvaEnglishPhonemizer(emptyMap(), espeakFn = espeakFn)
+            } else {
+                appContext.assets.open("models/en/lexicon_en.tsv").use { stream ->
+                    enPhonemizer = AvaEnglishPhonemizer.loadFromStream(stream, espeakFn = null)
                 }
-            }, "AvaLoadLexicon").apply { start() }
+            }
+            runCatching {
+                appContext.assets.open("models/fa/fa_lexicon.tsv").use { stream ->
+                    AilinFaLexicon.loadFromStream(stream)
+                }
+            }
+            runCatching {
+                appContext.assets.open("models/fa/fa_emoji.tsv").use { stream ->
+                    AilinEmojiMapper.loadFromStream(stream)
+                }
+            }
 
             g2pEncoder = env.createSession(File(modelDir, "fa/g2p_encoder.onnx").absolutePath, g2pOpts)
             g2pDecoder = env.createSession(File(modelDir, "fa/g2p_decoder.onnx").absolutePath, g2pOpts)
             ttsSession = env.createSession(File(modelDir, "fa/tiny-ava-v2.onnx").absolutePath, ttsOpts)
 
-            lexThread.join()
-            enErr?.let { throw it }
             isLoaded = true
         }
     }
 
     private fun ensureModelsOnDisk(): File {
-        for (stale in listOf("ailin_models_v1", "ailin_models_v2", "ailin_models_v3", "ailin_models_v4")) {
-            val oldDir = File(appContext.filesDir, stale)
-            if (oldDir.exists()) runCatching { oldDir.deleteRecursively() }
+        val unlocked = runCatching {
+            appContext.getSystemService(UserManager::class.java)?.isUserUnlocked ?: true
+        }.getOrDefault(true)
+        val dpFilesDir = appContext.createDeviceProtectedStorageContext().filesDir
+        val staleNames = listOf(
+            "ailin_models_v1", "ailin_models_v2", "ailin_models_v3", "ailin_models_v4",
+            "ailin2_models_v1", "ailin2_models_v2",
+        )
+        for (stale in staleNames) {
+            val dpOld = File(dpFilesDir, stale)
+            if (dpOld.exists()) runCatching { dpOld.deleteRecursively() }
+            if (unlocked) {
+                val ceOld = File(appContext.filesDir, stale)
+                if (ceOld.exists()) runCatching { ceOld.deleteRecursively() }
+            }
         }
-        val dir = File(appContext.filesDir, "ailin2_models_v1")
-        val stamp = File(dir, ".ready_ailin2_v1")
+        val dir = File(dpFilesDir, "ailin2_models_v3")
+        val stamp = File(dir, ".ready_ailin2_v3")
         if (stamp.exists()) return dir
         if (!dir.exists()) dir.mkdirs()
 
@@ -214,8 +228,9 @@ class AvaEngine private constructor(private val appContext: Context) {
             var curTok = 0L
             val outIds = ArrayList<Int>(96)
 
+            val maxSteps = minOf(MAX_G2P_LEN, clause.length * 2 + 16)
             try {
-                for (step in 0 until MAX_G2P_LEN) {
+                for (step in 0 until maxSteps) {
                     if (isCancelled()) return ""
                     val decInTensor = OnnxTensor.createTensor(
                         env,
@@ -283,12 +298,14 @@ class AvaEngine private constructor(private val appContext: Context) {
             rawText
         }
 
-        val clauses = AvaTextNormalizer.splitSentences(prepared, maxChunkChars = 85, firstChunkMax = 65)
+        val activeVoice = faVoiceOverride ?: settings.faVoice
+        val clauses = AvaTextNormalizer.splitSentences(prepared, maxChunkChars = 75, firstChunkMax = 32)
         for (clause in clauses) {
             if (isCancelled()) return
             val cont = synthesizeClauseUnified(
                 rawClause = clause,
                 settings = settings,
+                voice = activeVoice,
                 speedScale = speedScale,
                 pitchDeltaSt = pitchDeltaSt,
                 defaultLang = defaultLang,
@@ -336,6 +353,7 @@ class AvaEngine private constructor(private val appContext: Context) {
     private fun synthesizeClauseUnified(
         rawClause: String,
         settings: SettingsState,
+        voice: FaVoice,
         speedScale: Float,
         pitchDeltaSt: Float,
         defaultLang: LanguageSpanSplitter.Lang,
@@ -349,17 +367,17 @@ class AvaEngine private constructor(private val appContext: Context) {
         val targetSpeed = (tuning.speed * speedScale).coerceIn(0.65f, 3.5f)
         val neuralSpeed = targetSpeed.coerceIn(MIN_NEURAL_SPEED, MAX_NEURAL_SPEED)
         val sonicFactor = targetSpeed / neuralSpeed
-        val faPitchSt = (FA_BASE_PITCH_ST + tuning.pitchSemitones + pitchDeltaSt).coerceIn(-6.0f, 6.0f)
-        val enPitchSt = (EN_BASE_PITCH_ST + tuning.pitchSemitones + pitchDeltaSt).coerceIn(-6.0f, 6.0f)
-        val faPitchRange = (FA_BASE_PITCH_RANGE * tuning.pitchRange).coerceIn(0.70f, 1.40f)
-        val enPitchRange = (EN_BASE_PITCH_RANGE * tuning.pitchRange).coerceIn(0.70f, 1.40f)
+        val faPitchSt = (voice.faPitchSt + tuning.pitchSemitones + pitchDeltaSt).coerceIn(-9.5f, 6.0f)
+        val enPitchSt = (voice.enPitchSt + tuning.pitchSemitones + pitchDeltaSt).coerceIn(-9.5f, 6.0f)
+        val faPitchRange = (voice.faPitchRange * tuning.pitchRange).coerceIn(0.40f, 1.40f)
+        val enPitchRange = (voice.enPitchRange * tuning.pitchRange).coerceIn(0.40f, 1.40f)
         val vol = Math.pow(10.0, tuning.gainDb.toDouble() / 20.0).toFloat()
 
         // 1. FAST PATH: Single keyboard character / punctuation / ZWNJ
         if (settings.enableKeyboardNames) {
             val kbRepr1 = AvaKeyboardPhonemes.lookupSingleCharRepr1(rawClause, defaultLang)
             if (kbRepr1 != null) {
-                val kbKey = "KB|$rawClause|${"%.2f".format(targetSpeed)}|${"%.1f".format(faPitchSt)}|${"%.2f".format(faPitchRange)}|${"%.2f".format(tuning.gainDb)}|${settings.enableStudioFilter}|${settings.autoBalanceLoudness}"
+                val kbKey = "KB|${voice.id}|$rawClause|${"%.2f".format(targetSpeed)}|${"%.1f".format(faPitchSt)}|${"%.2f".format(faPitchRange)}|${"%.2f".format(tuning.gainDb)}|${settings.enableStudioFilter}|${settings.autoBalanceLoudness}"
                 if (settings.enablePhraseCache) {
                     kbCache.get(kbKey)?.let { return onPcmChunk(it) }
                 }
@@ -368,15 +386,15 @@ class AvaEngine private constructor(private val appContext: Context) {
                     ?: return true
                 val rawWave = runTtsForTokenized(
                     tokenized = tokenized,
-                    voiceId = TRIO_FA_VOICE_ID,
+                    voiceId = voice.faVoiceIndex,
                     neuralSpeed = neuralSpeed,
                     pitchShift = faPitchSt * 0.058f,
                     pitchRange = faPitchRange,
                     isCancelled = isCancelled,
                 )
                 if (rawWave.isEmpty() || isCancelled()) return false
-                val cleaned = cleanSpanAudio(rawWave, isEn = false, settings = settings)
-                val pcm = masterToStereoPcm16(cleaned, sonicFactor, vol, isCharMode = true, settings = settings)
+                val cleaned = cleanSpanAudio(rawWave, isEn = false, profileId = voice.profileId, settings = settings)
+                val pcm = masterToStereoPcm16(cleaned, sonicFactor, vol, isCharMode = true, profileId = voice.profileId, settings = settings)
                 if (pcm.isEmpty() || isCancelled()) return false
                 if (settings.enablePhraseCache) kbCache.put(kbKey, pcm)
                 return onPcmChunk(pcm)
@@ -389,7 +407,7 @@ class AvaEngine private constructor(private val appContext: Context) {
         if (cleanedRaw.isBlank()) return true
 
         val cacheKey = if (settings.enablePhraseCache && (isSingleAscii || cleanedRaw.length <= 60)) {
-            "$cleanedRaw|${defaultLang.name}|$isSingleAscii|${settings.enableEnglishIpa}|${settings.convertNumbers}|" +
+            "${voice.id}|$cleanedRaw|${defaultLang.name}|$isSingleAscii|${settings.enableEnglishIpa}|${settings.convertNumbers}|" +
                 "${settings.enableStudioFilter}|${settings.autoBalanceLoudness}|" +
                 "${"%.2f".format(targetSpeed)}|${"%.1f".format(faPitchSt)}|${"%.2f".format(faPitchRange)}|${"%.2f".format(tuning.gainDb)}"
         } else null
@@ -468,23 +486,31 @@ class AvaEngine private constructor(private val appContext: Context) {
             val isEn = run.lang == LanguageSpanSplitter.Lang.EN
             val rawWave = runTtsForTokenized(
                 tokenized = tokenized,
-                voiceId = if (isEn) TRIO_EN_VOICE_ID else TRIO_FA_VOICE_ID,
+                voiceId = if (isEn) voice.enVoiceIndex else voice.faVoiceIndex,
                 neuralSpeed = neuralSpeed,
                 pitchShift = (if (isEn) enPitchSt else faPitchSt) * 0.058f,
                 pitchRange = if (isEn) enPitchRange else faPitchRange,
                 isCancelled = isCancelled,
             )
-            if (rawWave.isEmpty() || isCancelled()) continue
-            val cleaned = cleanSpanAudio(rawWave, isEn = isEn, settings = settings)
+            if (rawWave.isEmpty() || isCancelled()) return false
+            val cleaned = cleanSpanAudio(rawWave, isEn = isEn, profileId = voice.profileId, settings = settings)
             if (cleaned.isNotEmpty()) {
                 cleanedSpans.add(cleaned)
             }
         }
 
-        if (cleanedSpans.isEmpty() || isCancelled()) return true
+        if (cleanedSpans.isEmpty() || isCancelled()) return false
         val joined = joinSpansWithGap(cleanedSpans, SPAN_GAP_SAMPLES)
-        val pcm = masterToStereoPcm16(joined, sonicFactor, vol, isCharMode = isSingleAscii, settings = settings)
-        if (pcm.isEmpty() || isCancelled()) return false
+        if (isCancelled()) return false
+        val rawPcm = masterToStereoPcm16(joined, sonicFactor, vol, isCharMode = isSingleAscii, profileId = voice.profileId, settings = settings)
+        if (rawPcm.isEmpty() || isCancelled()) return false
+        // Append 80 ms clean zero-tail for non-char speech so Android AudioTrack/callback.done() never clips final words
+        val pcm = if (!isSingleAscii) {
+            val tailBytes = 1920 * 4 // 80 ms stereo PCM16 @ 24 kHz
+            ByteArray(rawPcm.size + tailBytes).also { rawPcm.copyInto(it) }
+        } else {
+            rawPcm
+        }
 
         if (cacheKey != null) phraseCache.put(cacheKey, pcm)
         return onPcmChunk(pcm)
@@ -540,10 +566,10 @@ class AvaEngine private constructor(private val appContext: Context) {
         }
     }
 
-    private fun cleanSpanAudio(rawWave: FloatArray, isEn: Boolean, settings: SettingsState): FloatArray {
+    private fun cleanSpanAudio(rawWave: FloatArray, isEn: Boolean, profileId: Int, settings: SettingsState): FloatArray {
         if (!settings.enableStudioFilter) return rawWave
         if (Ailin2Native.isAvailable) {
-            val res = Ailin2Native.nativeCleanSpan(rawWave, SAMPLE_RATE, isEn)
+            val res = Ailin2Native.nativeCleanSpanProfile(rawWave, SAMPLE_RATE, isEn, profileId)
             if (res.isNotEmpty()) return res
         }
         return StudioAudioFilter.cleanChunk(rawWave, SAMPLE_RATE)
@@ -569,17 +595,19 @@ class AvaEngine private constructor(private val appContext: Context) {
         sonicFactor: Float,
         volume: Float,
         isCharMode: Boolean,
+        profileId: Int,
         settings: SettingsState,
     ): ByteArray {
         if (monoWave.isEmpty()) return ByteArray(0)
         if (Ailin2Native.isAvailable) {
-            val nativePcm = Ailin2Native.nativeMasterStereoPcm16(
+            val nativePcm = Ailin2Native.nativeMasterStereoPcm16Profile(
                 monoSamples = monoWave,
                 sampleRate = SAMPLE_RATE,
                 speed = sonicFactor,
                 pitch = 1.0f,
                 volume = volume,
                 isCharMode = isCharMode,
+                profile = profileId,
             )
             if (nativePcm.isNotEmpty()) return nativePcm
         }

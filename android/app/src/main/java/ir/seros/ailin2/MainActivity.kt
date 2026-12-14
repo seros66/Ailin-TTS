@@ -11,23 +11,29 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.ui.Alignment
-import ir.seros.ailin2.ui.theme.AvaIcons
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -39,7 +45,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -47,9 +57,11 @@ import ir.seros.ailin2.data.FaVoice
 import ir.seros.ailin2.data.SettingsState
 import ir.seros.ailin2.engine.AvaEngine
 import ir.seros.ailin2.engine.SimpleAudioPlayer
+import ir.seros.ailin2.ui.screens.AboutScreen
 import ir.seros.ailin2.ui.screens.DictionaryScreen
 import ir.seros.ailin2.ui.screens.ReaderScreen
 import ir.seros.ailin2.ui.screens.VoiceSettingsScreen
+import ir.seros.ailin2.ui.theme.AvaIcons
 import ir.seros.ailin2.ui.theme.AvaTheme
 import ir.seros.ailin2.ui.theme.LocalAvaColors
 import kotlinx.coroutines.Dispatchers
@@ -59,10 +71,11 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
 
-private enum class AvaTab(val label: String) {
-    READER("روخوانی"),
+private enum class AvaScreen(val title: String) {
+    READER("آیلین"),
     SETTINGS("تنظیمات"),
     DICTIONARY("واژه‌نامه"),
+    ABOUT("درباره آیلین"),
 }
 
 class MainActivity : ComponentActivity() {
@@ -121,7 +134,10 @@ class MainActivity : ComponentActivity() {
                     onOpenTtsSettings = { openAndroidTtsSettings() },
                     onExportDict = { exportDictLauncher.launch("ailin2-dictionary.json") },
                     onImportDict = { importDictLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
-                    onSpeakText = { text, onState -> speakStreaming(app.engine, text, settings, onFinished = onState) },
+                    onSpeakText = { text, voiceOverride, onState ->
+                        val effSettings = if (voiceOverride != null) settings.copy(faVoice = voiceOverride) else settings
+                        speakStreaming(app.engine, text, effSettings, faVoiceOverride = voiceOverride, onFinished = onState)
+                    },
                     onStopSpeaking = { stopSpeaking() },
                     onPasteClipboard = { readClipboard() },
                     onSaveWav = { text -> saveWavToDownloads(app.engine, text, settings) },
@@ -149,7 +165,7 @@ class MainActivity : ComponentActivity() {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }
         runCatching { startActivity(intent) }.onFailure {
-            Toast.makeText(this, "از تنظیمات گوشی بخش Text-to-speech را باز کرده و آیلین ۲ را انتخاب کنید.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "از تنظیمات گوشی بخش Text-to-speech را باز کرده و آیلین را انتخاب کنید.", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -197,7 +213,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun saveWavToDownloads(engine: AvaEngine, text: String, settings: SettingsState) {
-        if (text.isBlank()) return
+        if (text.isBlank()) {
+            Toast.makeText(this, "ابتدا متنی برای ذخیره وارد کنید.", Toast.LENGTH_SHORT).show()
+            return
+        }
         kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
             val pcm = engine.synthesizeAllPcm16(text, settings)
             if (pcm.isEmpty()) return@launch
@@ -249,18 +268,23 @@ private fun AvaMainShell(
     onOpenTtsSettings: () -> Unit,
     onExportDict: () -> Unit,
     onImportDict: () -> Unit,
-    onSpeakText: (String, onFinished: () -> Unit) -> Job,
+    onSpeakText: (String, FaVoice?, onFinished: () -> Unit) -> Job,
     onStopSpeaking: () -> Unit,
     onPasteClipboard: () -> String,
     onSaveWav: (String) -> Unit,
 ) {
     val c = LocalAvaColors.current
     val scope = rememberCoroutineScope()
-    var activeTab by remember { mutableStateOf(AvaTab.READER) }
+    var activeScreen by remember { mutableStateOf(AvaScreen.READER) }
+    var menuExpanded by remember { mutableStateOf(false) }
     var isLoaded by remember { mutableStateOf(app.engine.isLoaded) }
     var isSpeaking by remember { mutableStateOf(false) }
     var readerText by remember {
-        mutableStateOf("سلام! من آیلین ۲ هستم؛ مبلغ ۵۰٬۰۰۰٬۰۰۰ تومان روی WiFi با شماره 09123456789 عالی خوانده می‌شود 😊")
+        mutableStateOf("سلام! به آیلین خوش آمدید. تغییر شاخص +۲.۵٪ و -۱.۴٪ و مبلغ ۵۰٬۰۰۰٬۰۰۰ تومان با اتصال Wi-Fi خوانده می‌شود.")
+    }
+
+    BackHandler(enabled = activeScreen != AvaScreen.READER) {
+        activeScreen = AvaScreen.READER
     }
 
     LaunchedEffect(Unit) {
@@ -275,10 +299,10 @@ private fun AvaMainShell(
     LaunchedEffect(sharedText) {
         if (!sharedText.isNullOrBlank()) {
             readerText = sharedText
-            activeTab = AvaTab.READER
+            activeScreen = AvaScreen.READER
             onConsumeSharedText()
             isSpeaking = true
-            onSpeakText(sharedText) { isSpeaking = false }
+            onSpeakText(sharedText, null) { isSpeaking = false }
         }
     }
 
@@ -290,48 +314,103 @@ private fun AvaMainShell(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = "آیلین ۲",
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = c.ink,
-                        )
-                        Text(
-                            text = "فارسی و انگلیسی",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = c.accent,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (activeScreen != AvaScreen.READER) {
+                                IconButton(
+                                    onClick = { activeScreen = AvaScreen.READER },
+                                    modifier = Modifier.semantics { contentDescription = "بازگشت" },
+                                ) {
+                                    Icon(AvaIcons.ArrowBack, contentDescription = null, tint = c.ink)
+                                }
+                                Spacer(Modifier.width(4.dp))
+                            } else {
+                                Spacer(Modifier.width(6.dp))
+                            }
+                            Text(
+                                text = activeScreen.title,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = c.ink,
+                                modifier = Modifier.semantics { heading() },
+                            )
+                        }
+
+                        if (activeScreen == AvaScreen.READER) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                OutlinedButton(
+                                    onClick = onOpenTtsSettings,
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, c.accent),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 40.dp)
+                                        .semantics {
+                                            contentDescription = "تنظیم به‌عنوان موتور تبدیل متن به گفتار"
+                                        },
+                                ) {
+                                    Icon(AvaIcons.SettingsVoice, contentDescription = null, tint = c.accent)
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("تنظیم TTS", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = c.accent)
+                                }
+
+                                Box {
+                                    IconButton(
+                                        onClick = { menuExpanded = true },
+                                        modifier = Modifier.semantics { contentDescription = "گزینه‌های بیشتر" },
+                                    ) {
+                                        Icon(AvaIcons.MoreVert, contentDescription = null, tint = c.ink)
+                                    }
+                                    DropdownMenu(
+                                        expanded = menuExpanded,
+                                        onDismissRequest = { menuExpanded = false },
+                                        containerColor = c.card,
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text("ذخیره فایل صوتی (WAV)", fontWeight = FontWeight.Bold, color = c.ink) },
+                                            leadingIcon = { Icon(AvaIcons.Save, contentDescription = null, tint = c.accent) },
+                                            onClick = {
+                                                menuExpanded = false
+                                                onSaveWav(readerText)
+                                            },
+                                        )
+                                        HorizontalDivider(color = c.line)
+                                        DropdownMenuItem(
+                                            text = { Text("تنظیمات", fontWeight = FontWeight.Bold, color = c.ink) },
+                                            leadingIcon = { Icon(AvaIcons.Tune, contentDescription = null, tint = c.accent) },
+                                            onClick = {
+                                                menuExpanded = false
+                                                activeScreen = AvaScreen.SETTINGS
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("واژه‌نامه", fontWeight = FontWeight.Bold, color = c.ink) },
+                                            leadingIcon = { Icon(AvaIcons.Book, contentDescription = null, tint = c.accent) },
+                                            onClick = {
+                                                menuExpanded = false
+                                                activeScreen = AvaScreen.DICTIONARY
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("درباره آیلین", fontWeight = FontWeight.Bold, color = c.ink) },
+                                            leadingIcon = { Icon(AvaIcons.Info, contentDescription = null, tint = c.accent) },
+                                            onClick = {
+                                                menuExpanded = false
+                                                activeScreen = AvaScreen.ABOUT
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                     HorizontalDivider(color = c.line)
-                }
-            }
-        },
-        bottomBar = {
-            NavigationBar(containerColor = c.card) {
-                val items = listOf(
-                    Triple(AvaTab.READER, AvaIcons.RecordVoiceOver, "روخوانی"),
-                    Triple(AvaTab.SETTINGS, AvaIcons.Tune, "تنظیمات"),
-                    Triple(AvaTab.DICTIONARY, AvaIcons.Book, "واژه‌نامه"),
-                )
-                for ((tab, icon, title) in items) {
-                    NavigationBarItem(
-                        selected = activeTab == tab,
-                        onClick = { activeTab = tab },
-                        icon = { Icon(icon, contentDescription = null) },
-                        label = { Text(title, fontWeight = FontWeight.Bold) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = c.accent,
-                            selectedTextColor = c.accent,
-                            unselectedIconColor = c.muted,
-                            unselectedTextColor = c.muted,
-                            indicatorColor = c.soft,
-                        ),
-                    )
                 }
             }
         },
@@ -341,28 +420,37 @@ private fun AvaMainShell(
                 .fillMaxSize()
                 .padding(padding),
         ) {
-            when (activeTab) {
-                AvaTab.READER -> ReaderScreen(
+            when (activeScreen) {
+                AvaScreen.READER -> ReaderScreen(
                     text = readerText,
                     onTextChange = { readerText = it },
                     isLoaded = isLoaded,
                     isSpeaking = isSpeaking,
-                    activeVoiceLabel = settings.faVoice.labelFa,
-                    onOpenTtsSettings = onOpenTtsSettings,
+                    selectedVoice = settings.faVoice,
+                    onVoiceChange = { v ->
+                        app.engine.clearPhraseCache()
+                        app.settingsStore.update { it.copy(faVoice = v) }
+                    },
+                    onPlaySample = {
+                        app.engine.clearPhraseCache()
+                        isSpeaking = true
+                        onSpeakText(settings.faVoice.sampleSentenceFa, settings.faVoice) {
+                            isSpeaking = false
+                        }
+                    },
                     onSpeakOrStop = {
                         if (isSpeaking) {
                             onStopSpeaking()
                             isSpeaking = false
                         } else if (readerText.isNotBlank()) {
                             isSpeaking = true
-                            onSpeakText(readerText) { isSpeaking = false }
+                            onSpeakText(readerText, null) { isSpeaking = false }
                         }
                     },
                     onPasteFromClipboard = {
                         val clip = onPasteClipboard()
                         if (clip.isNotBlank()) readerText = clip
                     },
-                    onSaveWav = { onSaveWav(readerText) },
                     onClear = {
                         onStopSpeaking()
                         isSpeaking = false
@@ -370,7 +458,7 @@ private fun AvaMainShell(
                     },
                 )
 
-                AvaTab.SETTINGS -> VoiceSettingsScreen(
+                AvaScreen.SETTINGS -> VoiceSettingsScreen(
                     settings = settings,
                     onTuningChange = { t -> app.settingsStore.update { it.copy(voiceTuning = t) } },
                     onToggleNumbers = { v -> app.settingsStore.update { it.copy(convertNumbers = v) } },
@@ -382,15 +470,9 @@ private fun AvaMainShell(
                         if (!v) app.engine.clearPhraseCache()
                     },
                     onThemeChange = { m -> app.settingsStore.update { it.copy(themeMode = m) } },
-                    onPlaySample = {
-                        isSpeaking = true
-                        onSpeakText("سلام! من آیلین ۲ هستم؛ مبلغ ۲٬۰۰۰٬۰۰۰ تومان و اتصال WiFi عالی خوانده می‌شود 😊") {
-                            isSpeaking = false
-                        }
-                    },
                 )
 
-                AvaTab.DICTIONARY -> DictionaryScreen(
+                AvaScreen.DICTIONARY -> DictionaryScreen(
                     entries = settings.customDictionary,
                     onAdd = { s, r, n ->
                         app.settingsStore.addDictEntry(s, r, n)
@@ -409,10 +491,12 @@ private fun AvaMainShell(
                     onTestSpeak = { txt ->
                         scope.launch {
                             isSpeaking = true
-                            onSpeakText(txt) { isSpeaking = false }
+                            onSpeakText(txt, null) { isSpeaking = false }
                         }
                     },
                 )
+
+                AvaScreen.ABOUT -> AboutScreen()
             }
         }
     }

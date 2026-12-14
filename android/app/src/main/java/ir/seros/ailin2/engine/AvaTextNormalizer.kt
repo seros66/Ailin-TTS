@@ -25,10 +25,13 @@ object AvaTextNormalizer {
         '–' to '—',
         '―' to '—',
         '"' to '«',
+        '\u2019' to '\'',
+        '\u02BC' to '\'',
     )
 
-    private val DROP_CHARS = setOf('\u0640', '\u200b', '\u200d', '\ufeff')
-    private val NON_KEEP_DIACRITICS = Regex("[\\u064b-\\u064d\\u0652-\\u065f\\u0670]")
+    private val BIDI_CONTROL_REGEX = Regex("[\\u061C\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]")
+    private val DROP_CHARS = setOf('\u0640', '\u061c', '\u200b', '\u200d', '\u200e', '\u200f', '\ufeff')
+    private val NON_KEEP_DIACRITICS = Regex("[\\u0653-\\u065f\\u0670]")
     private val MULTI_ZWNJ = Regex("\\u200c+")
     private val SPACE_ZWNJ = Regex("\\s+\\u200c|\\u200c\\s+")
     private val MULTI_SPACE = Regex("\\s+")
@@ -38,20 +41,51 @@ object AvaTextNormalizer {
     private val ENGLISH_UI_REGEX = Regex("\\b[A-Za-z][A-Za-z0-9\\-]*\\b")
     private val ELLIPSIS_REGEX = Regex("\\.{3,}")
     private val DASH_REGEX = Regex("-{2,}|\\s-\\s")
+    private val EMAIL_AT_REGEX = Regex("(?<=[A-Za-z0-9])@(?=[A-Za-z0-9])")
+    private val DOMAIN_DOT_REGEX = Regex(
+        "(?<=[A-Za-z0-9])\\.(?=(?:com|org|net|edu|gov|mil|info|biz|io|ai|dev|app|me|tv|cc|co|ir|uk|de|fr|ru|jp|cn|in|apk|aab|exe|msi|dmg|iso|img|zip|rar|7z|tar|gz|pdf|txt|csv|tsv|doc|docx|xls|xlsx|ppt|pptx|json|xml|html|htm|css|js|ts|py|kt|java|cpp|png|jpg|jpeg|gif|webp|heic|svg|mp3|mp4|wav|ogg|mkv|flac|aac)\\b)",
+        RegexOption.IGNORE_CASE,
+    )
+    private val UNDERSCORE_JOINED_REGEX = Regex("(?<=[A-Za-z0-9\\u0600-\\u06FF])_(?=[A-Za-z0-9\\u0600-\\u06FF])")
     private val BREAK_WORDS = setOf("و", "که", "اما", "ولی", "یا", "چون", "تا", "اگر", "است", "بود", "شد", "باشد")
 
+    private const val SIGN_CHARS = "[+\\-\\u2212\\u2013]"
+    private const val OPT_SIGN_AFTER_BOUNDARY = "(?<=^|[:=(\\[{«،؛]|[:=(\\[{«،؛]\\s)($SIGN_CHARS)\\s+"
+    private const val SIGNED_PREFIX_GENERAL =
+        "(?:(?<![0-9A-Za-z_+\\-\\u2212\\u2013])($SIGN_CHARS)|$OPT_SIGN_AFTER_BOUNDARY|(\\u2212)\\s+)?"
+    private const val SIGNED_PREFIX_PCT =
+        "(?:(?<![0-9_+\\-\\u2212\\u2013])($SIGN_CHARS)|$OPT_SIGN_AFTER_BOUNDARY|(\\u2212)\\s+)?"
+
     private val TIME_REGEX = Regex("\\b(\\d{1,2}):(\\d{2})(?::(\\d{2}))?\\b")
-    private val PERCENT_REGEX = Regex("(?<![A-Za-z0-9_])(\\d+(?:[,٬،]\\d{3})*(?:[./٫]\\d+)?)\\s*[%٪]")
-    private val THOUSANDS_REGEX = Regex("(?<![A-Za-z0-9_])(\\d{1,3}(?:[,٬،]\\d{3})+)(?:[.٫](\\d+))?(?![A-Za-z0-9_])")
-    private val DOT_THOUSANDS_REGEX = Regex("(?<![A-Za-z0-9_])(\\d{1,3}(?:\\.\\d{3}){2,})(?![A-Za-z0-9_])")
-    private val DECIMAL_REGEX = Regex("(?<![A-Za-z0-9_])(\\d+)[.٫](\\d+)(?![A-Za-z0-9_])")
+    private val PLUS_MINUS_PERCENT_REGEX = Regex("±\\s*(\\d+(?:[,٬،]\\d{3})*(?:[./٫]\\d+)?)\\s*[%٪]")
+    private val PLUS_MINUS_NUMBER_REGEX = Regex("±\\s*(\\d+(?:[,٬،]\\d{3})*(?:[./٫]\\d+)?)")
+    private val PRE_PERCENT_SIGNED_REGEX = Regex(
+        "([%٪])\\s*($SIGN_CHARS)\\s*(\\d+(?:[,٬،]\\d{3})*(?:[./٫]\\d+)?)(?!\\s*[%٪]|\\d)"
+    )
+    private val PERCENT_REGEX = Regex(
+        "(?<![0-9_])$SIGNED_PREFIX_PCT(\\d+(?:[,٬،]\\d{3})*(?:[./٫]\\d+)?)\\s*[%٪]($SIGN_CHARS)?(?![\\dA-Za-z])"
+    )
+    private val SIGNED_USD_REGEX = Regex(
+        "(?:(?<![0-9A-Za-z_+\\-\\u2212\\u2013])($SIGN_CHARS)|$OPT_SIGN_AFTER_BOUNDARY|(\\u2212)\\s+)\\$(\\d+(?:,\\d{3})*(?:\\.\\d+)?)"
+    )
+    private val THOUSANDS_REGEX = Regex(
+        "(?<![0-9A-Za-z_])$SIGNED_PREFIX_GENERAL(\\d{1,3}(?:[,٬،]\\d{3})+)(?:[.٫](\\d+))?(?![A-Za-z0-9_])"
+    )
+    private val DOT_THOUSANDS_REGEX = Regex(
+        "(?<![0-9A-Za-z_])$SIGNED_PREFIX_GENERAL(\\d{1,3}(?:\\.\\d{3}){2,})(?![A-Za-z0-9_])"
+    )
+    private val DECIMAL_REGEX = Regex(
+        "(?<![0-9A-Za-z_])$SIGNED_PREFIX_GENERAL(\\d+)[.٫](\\d+)(?![A-Za-z0-9_])"
+    )
 
     // International +98 / 0098 mobile & Iranian mobile (09xx...) or landline (0xx...) even with dashes/spaces
     private val INTL_MOBILE_REGEX = Regex("(?:\\+|00)98[\\s\\-]*(9\\d{2})[\\s\\-]*(\\d{3})[\\s\\-]*(\\d{2})[\\s\\-]*(\\d{2})(?!\\d)")
     private val MOBILE_REGEX = Regex("(?<!\\d)(09\\d{2})[\\s\\-]*(\\d{3})[\\s\\-]*(\\d{2})[\\s\\-]*(\\d{2})(?!\\d)")
     private val LANDLINE_REGEX = Regex("(?<!\\d)(0[1-8]\\d)[\\s\\-]*(\\d{2})[\\s\\-]*(\\d{2})[\\s\\-]*(\\d{2})[\\s\\-]*(\\d{2})(?!\\d)")
     private val CARD_REGEX = Regex("(?<!\\d)(\\d{4})[\\s\\-]+(\\d{4})[\\s\\-]+(\\d{4})[\\s\\-]+(\\d{4})(?!\\d)")
-    private val INTEGER_REGEX = Regex("(?<![A-Za-z0-9_])\\d+(?![A-Za-z0-9_])")
+    private val INTEGER_REGEX = Regex(
+        "(?<![0-9A-Za-z_])$SIGNED_PREFIX_GENERAL(\\d+)(?![A-Za-z0-9_])"
+    )
 
     val BUILTIN_ENGLISH_UI: Map<String, String> = mapOf(
         "wi-fi" to "وای‌فای",
@@ -109,9 +143,37 @@ object AvaTextNormalizer {
         "on" to "روشن",
         "off" to "خاموش",
         "ailin" to "آیلین",
+        "xiaomi" to "شیائومی",
+        "redmi" to "ردمی",
+        "poco" to "پوکو",
+        "huawei" to "هوآوی",
+        "samsung" to "سامسونگ",
+        "iphone" to "آیفون",
+        "ipad" to "آیپد",
+        "ios" to "آی‌اُ‌اِس",
+        "hotspot" to "هات‌اسپات",
+        "chatgpt" to "چت‌جی‌پی‌تی",
+        "gemini" to "جمینی",
+        "claude" to "کلود",
+        "deepseek" to "دیپ‌سیک",
+        "jieshuo" to "جیشوئو",
+        "commentary" to "کامنتری",
+        "soroush" to "سروش",
+        "eitaa" to "ایتا",
+        "rubika" to "روبیکا",
+        "bale" to "بله",
+        "shad" to "شاد",
+        "aparat" to "آپارات",
+        "digikala" to "دیجی‌کالا",
+        "divar" to "دیوار",
+        "torob" to "ترب",
+        "snapp" to "اسنپ",
+        "tapsi" to "تپسی",
+        "cafebazaar" to "کافه‌بازار",
+        "myket" to "مایکت",
     )
 
-    private val ONES = arrayOf("صفر", "یک", "دو", "سه", "چهار", "پنج", "شش", "هفت", "هشت", "نه")
+    private val ONES = arrayOf("صفر", "یک", "دو", "سه", "چهار", "پنج", "شش", "هفت", "هشت", "نُه")
     private val TEENS = arrayOf(
         "ده", "یازده", "دوازده", "سیزده", "چهارده", "پانزده", "شانزده", "هفده", "هجده", "نوزده"
     )
@@ -216,15 +278,47 @@ object AvaTextNormalizer {
         return prefix + intToPersian(rest)
     }
 
+    private fun signToPersian(sign: String): String = when (sign) {
+        "+" -> "مثبت "
+        "-", "\u2212", "\u2013" -> "منفی "
+        else -> ""
+    }
+
+    private fun extractSign(m: MatchResult, vararg indices: Int): String {
+        for (idx in indices) {
+            val v = m.groupValues[idx]
+            if (v.isNotEmpty()) return signToPersian(v)
+        }
+        return ""
+    }
+
+    private fun numberExprToPersian(numRaw: String): String {
+        val clean = numRaw
+            .replace(",", "")
+            .replace("٬", "")
+            .replace("،", "")
+            .replace('٫', '.')
+            .replace('/', '.')
+        return if ('.' in clean) {
+            val p = clean.split('.', limit = 2)
+            val a = p[0].toLongOrNull() ?: 0L
+            val frac = fracToPersian(p[1])
+            if (frac.isNotEmpty()) "${intToPersian(a)} ممیز $frac" else intToPersian(a)
+        } else {
+            val v = clean.toLongOrNull()
+            if (v != null && clean.length <= 12) intToPersian(v) else longCodeToPersian(clean)
+        }
+    }
+
     private fun padFaEdges(src: String, start: Int, end: Int, words: String): String {
         var out = words
-        if (start > 0 && src[start - 1] in '\u0600'..'\u06FF') out = " $out"
-        if (end < src.length && src[end] in '\u0600'..'\u06FF') out = "$out "
+        if (start > 0 && src[start - 1].isLetter()) out = " $out"
+        if (end < src.length && src[end].isLetter()) out = "$out "
         return out
     }
 
     fun convertNumbersToPersian(text: String): String {
-        var s = toAsciiDigits(text)
+        var s = toAsciiDigits(BIDI_CONTROL_REGEX.replace(text, ""))
 
         // 1. +98 / 0098 Iranian mobile numbers
         s = INTL_MOBILE_REGEX.replace(s) { m ->
@@ -281,68 +375,92 @@ object AvaTextNormalizer {
             }
         }
 
-        // 6. Thousands-separated numbers (1,250,000 / ۵۰٬۰۰۰٬۰۰۰ / 2.000.000) + banking decimals
+        // 5.5 ± and signed/unsigned percentages (including RTL ٪-2.5 and trailing 2.5%-)
+        val beforePmPct = s
+        s = PLUS_MINUS_PERCENT_REGEX.replace(beforePmPct) { m ->
+            val words = "مثبت و منفی ${numberExprToPersian(m.groupValues[1])} درصد"
+            padFaEdges(beforePmPct, m.range.first, m.range.last + 1, words)
+        }
+        val beforePmNum = s
+        s = PLUS_MINUS_NUMBER_REGEX.replace(beforePmNum) { m ->
+            val words = "مثبت و منفی ${numberExprToPersian(m.groupValues[1])}"
+            padFaEdges(beforePmNum, m.range.first, m.range.last + 1, words)
+        }
+        s = s.replace("±", " مثبت و منفی ")
+
+        val beforePrePct = s
+        s = PRE_PERCENT_SIGNED_REGEX.replace(beforePrePct) { m ->
+            val signWord = signToPersian(m.groupValues[2])
+            val words = "$signWord${numberExprToPersian(m.groupValues[3])} درصد"
+            padFaEdges(beforePrePct, m.range.first, m.range.last + 1, words)
+        }
+
+        val beforePct = s
+        s = PERCENT_REGEX.replace(beforePct) { m ->
+            val leadSign = extractSign(m, 1, 2, 3)
+            val trailSign = if (leadSign.isEmpty()) extractSign(m, 5) else ""
+            val signWord = leadSign.ifEmpty { trailSign }
+            val words = "$signWord${numberExprToPersian(m.groupValues[4])} درصد"
+            padFaEdges(beforePct, m.range.first, m.range.last + 1, words)
+        }
+
+        val beforeSignedUsd = s
+        s = SIGNED_USD_REGEX.replace(beforeSignedUsd) { m ->
+            val signWord = extractSign(m, 1, 2, 3)
+            val words = "$signWord${numberExprToPersian(m.groupValues[4])} دلار"
+            padFaEdges(beforeSignedUsd, m.range.first, m.range.last + 1, words)
+        }
+
+        // 6. Thousands-separated numbers (+1,250,000 / -۵۰٬۰۰۰٬۰۰۰ / 2.000.000) + banking decimals
         val beforeThousands = s
         s = THOUSANDS_REGEX.replace(beforeThousands) { m ->
-            val raw = m.groupValues[1].replace(",", "").replace("٬", "").replace("،", "")
-            val frac = m.groupValues[2]
+            val signWord = extractSign(m, 1, 2, 3)
+            val raw = m.groupValues[4].replace(",", "").replace("٬", "").replace("،", "")
+            val frac = m.groupValues[5]
             val v = raw.toLongOrNull()
             var words = if (v != null && raw.length <= 12) intToPersian(v) else longCodeToPersian(raw)
             if (frac.isNotEmpty()) {
                 words = "$words ممیز ${fracToPersian(frac)}"
             }
-            padFaEdges(beforeThousands, m.range.first, m.range.last + 1, words)
+            padFaEdges(beforeThousands, m.range.first, m.range.last + 1, "$signWord$words")
         }
         val beforeDotThousands = s
         s = DOT_THOUSANDS_REGEX.replace(beforeDotThousands) { m ->
-            val raw = m.groupValues[1].replace(".", "")
+            val signWord = extractSign(m, 1, 2, 3)
+            val raw = m.groupValues[4].replace(".", "")
             val v = raw.toLongOrNull()
             val words = if (v != null && raw.length <= 12) intToPersian(v) else longCodeToPersian(raw)
-            padFaEdges(beforeDotThousands, m.range.first, m.range.last + 1, words)
+            padFaEdges(beforeDotThousands, m.range.first, m.range.last + 1, "$signWord$words")
         }
 
-        // 7. Percentages & Decimals
-        s = PERCENT_REGEX.replace(s) { m ->
-            val numStr = m.groupValues[1]
-                .replace(",", "")
-                .replace("٬", "")
-                .replace("،", "")
-                .replace('٫', '.')
-                .replace('/', '.')
-            val words = if ('.' in numStr) {
-                val p = numStr.split('.', limit = 2)
-                val a = p[0].toLongOrNull() ?: 0L
-                val frac = fracToPersian(p[1])
-                if (frac.isNotEmpty()) "${intToPersian(a)} ممیز $frac" else intToPersian(a)
-            } else {
-                intToPersian(numStr.toLongOrNull() ?: 0L)
-            }
-            "$words درصد"
-        }
+        // 7. Signed & unsigned decimals
         val beforeDecimal = s
         s = DECIMAL_REGEX.replace(beforeDecimal) { m ->
-            val a = m.groupValues[1].toLongOrNull() ?: return@replace m.value
-            val bStr = m.groupValues[2]
-            val words = "${intToPersian(a)} ممیز ${fracToPersian(bStr)}"
+            val signWord = extractSign(m, 1, 2, 3)
+            val a = m.groupValues[4].toLongOrNull() ?: return@replace m.value
+            val bStr = m.groupValues[5]
+            val words = "$signWord${intToPersian(a)} ممیز ${fracToPersian(bStr)}"
             padFaEdges(beforeDecimal, m.range.first, m.range.last + 1, words)
         }
 
-        // 8. Remaining integers: preserve leading zeros, read >=10-digit IDs/codes clearly in groups
+        // 8. Remaining signed & unsigned integers: preserve leading zeros, read >=10-digit IDs/codes clearly in groups
         val beforeInt = s
         s = INTEGER_REGEX.replace(beforeInt) { m ->
-            val raw = m.value
+            val signWord = extractSign(m, 1, 2, 3)
+            val raw = m.groupValues[4]
             val words = when {
-                raw.length >= 2 && raw.startsWith("0") -> {
+                signWord.isEmpty() && raw.length >= 2 && raw.startsWith("0") -> {
                     if (raw.length <= 5) digitGroupToPersian(raw) else longCodeToPersian(raw)
                 }
-                raw.length >= 10 -> longCodeToPersian(raw)
+                signWord.isEmpty() && raw.length >= 10 -> longCodeToPersian(raw)
                 else -> {
                     val v = raw.toLongOrNull()
-                    if (v != null) intToPersian(v) else longCodeToPersian(raw)
+                    if (v != null && raw.length <= 12) intToPersian(v) else longCodeToPersian(raw)
                 }
             }
-            padFaEdges(beforeInt, m.range.first, m.range.last + 1, words)
+            padFaEdges(beforeInt, m.range.first, m.range.last + 1, "$signWord$words")
         }
+        s = s.replace("\u2212", " منفی ")
         return s
     }
 
@@ -390,7 +508,7 @@ object AvaTextNormalizer {
         customDictionary: Map<String, String> = emptyMap(),
     ): String {
         if (text.isBlank()) return ""
-        var s = Normalizer.normalize(text, Normalizer.Form.NFC)
+        var s = BIDI_CONTROL_REGEX.replace(Normalizer.normalize(text, Normalizer.Form.NFC), "")
         if (customDictionary.isNotEmpty()) {
             s = applyCustomDictionary(s, customDictionary)
         }
@@ -402,6 +520,11 @@ object AvaTextNormalizer {
         if (convertNumbers) {
             s = convertNumbersToPersian(s)
         }
+
+        // Expand email '@', web/file extension dots (after decimals are already converted), and joined underscores
+        s = EMAIL_AT_REGEX.replace(s, if (convertEnglishUi) " ات " else " at ")
+        s = DOMAIN_DOT_REGEX.replace(s, if (convertEnglishUi) " دات " else " dot ")
+        s = UNDERSCORE_JOINED_REGEX.replace(s, " ")
 
         val sb = StringBuilder(s.length)
         for (ch in s) {

@@ -7,6 +7,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.TextToSpeechService
 import android.speech.tts.Voice
 import ir.seros.ailin2.AvaApp
+import ir.seros.ailin2.data.FaVoice
 import ir.seros.ailin2.engine.AvaEngine
 import ir.seros.ailin2.engine.LanguageSpanSplitter
 import java.util.Locale
@@ -14,7 +15,7 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.ln
 
 /**
- * Native Android System TTS Service for TalkBack & apps using Ailin 2 (آیلین ۲),
+ * Native Android System TTS Service for TalkBack, Commentary (Jieshuo), and apps using Ailin (آیلین),
  * reading both Persian and English seamlessly in one unified 24 kHz stereo stream.
  */
 class AvaTtsService : TextToSpeechService() {
@@ -52,7 +53,7 @@ class AvaTtsService : TextToSpeechService() {
     override fun onLoadLanguage(lang: String?, country: String?, variant: String?): Int {
         val avail = onIsLanguageAvailable(lang, country, variant)
         if (avail >= TextToSpeech.LANG_AVAILABLE) {
-            runCatching { engine.ensureLoaded() }
+            Thread { runCatching { engine.ensureLoaded() } }.start()
         }
         return avail
     }
@@ -77,7 +78,7 @@ class AvaTtsService : TextToSpeechService() {
 
     override fun onLoadVoice(voiceName: String?): Int {
         if (onIsValidVoiceName(voiceName) != TextToSpeech.SUCCESS) return TextToSpeech.ERROR
-        runCatching { engine.ensureLoaded() }
+        Thread { runCatching { engine.ensureLoaded() } }.start()
         return TextToSpeech.SUCCESS
     }
 
@@ -99,19 +100,27 @@ class AvaTtsService : TextToSpeechService() {
         }
 
         val settings = (application as AvaApp).settingsStore.state.value
-        val sysRateScale = (request.speechRate.coerceIn(50, 350) / 100f)
+        val sysRateScale = (request.speechRate.coerceIn(35, 450) / 100f)
         val sysPitchRatio = (request.pitch.coerceIn(50, 200) / 100f)
         val sysPitchDeltaSt = (12.0 * ln(sysPitchRatio.toDouble()) / ln(2.0)).toFloat()
 
         val reqVoice = request.voiceName.orEmpty()
+        val voiceOverride = when {
+            reqVoice.contains("ailin5", ignoreCase = true) -> FaVoice.AILIN_5
+            reqVoice.contains("ailin4", ignoreCase = true) -> FaVoice.AILIN_4
+            reqVoice.contains("classic", ignoreCase = true) || reqVoice.contains("ailin2", ignoreCase = true) -> FaVoice.CLASSIC
+            reqVoice.contains("legacy", ignoreCase = true) || reqVoice.contains("ailin3", ignoreCase = true) -> FaVoice.LEGACY_V1
+            reqVoice.contains("velvet", ignoreCase = true) || reqVoice.contains("ailin1", ignoreCase = true) -> FaVoice.VELVET
+            else -> null
+        }
         val reqLang = request.language?.lowercase(Locale.ROOT).orEmpty()
         val defaultLang = when {
             reqVoice == enVoice.name || reqLang == "eng" || reqLang == "en" -> LanguageSpanSplitter.Lang.EN
             else -> LanguageSpanSplitter.Lang.FA
         }
 
-        callback.start(AvaEngine.SAMPLE_RATE, AudioFormat.ENCODING_PCM_16BIT, 2)
-        val maxChunk = callback.maxBufferSize.coerceAtLeast(8192)
+        var started = false
+        var maxChunk = 4096
 
         try {
             engine.synthesizeStreamingPcm16(
@@ -119,24 +128,48 @@ class AvaTtsService : TextToSpeechService() {
                 settings = settings,
                 speedScale = sysRateScale,
                 pitchDeltaSt = sysPitchDeltaSt,
+                faVoiceOverride = voiceOverride,
                 defaultLang = defaultLang,
                 isCancelled = isCancelled,
             ) { pcm ->
                 if (isCancelled()) return@synthesizeStreamingPcm16 false
+                val alignedTotal = pcm.size and -4
+                if (alignedTotal <= 0) return@synthesizeStreamingPcm16 true
+
+                if (!started) {
+                    val startRes = callback.start(AvaEngine.SAMPLE_RATE, AudioFormat.ENCODING_PCM_16BIT, 2)
+                    if (startRes != TextToSpeech.SUCCESS) {
+                        return@synthesizeStreamingPcm16 false
+                    }
+                    started = true
+                    val reportedMax = callback.maxBufferSize
+                    maxChunk = if (reportedMax > 0) (reportedMax and -4).coerceAtLeast(512) else 4096
+                }
+
                 var offset = 0
-                while (offset < pcm.size && !isCancelled()) {
-                    val len = minOf(maxChunk, pcm.size - offset)
+                while (offset < alignedTotal && !isCancelled()) {
+                    val len = minOf(maxChunk, alignedTotal - offset)
                     val res = callback.audioAvailable(pcm, offset, len)
                     if (res != TextToSpeech.SUCCESS) {
                         return@synthesizeStreamingPcm16 false
                     }
                     offset += len
                 }
-                true
+                !isCancelled()
             }
-            callback.done()
+            if (started) {
+                callback.done()
+            } else if (!isCancelled()) {
+                // Nothing synthesized cleanly without cancellation -> emit valid minimal done so engine doesn't error out on symbols/spaces
+                callback.start(AvaEngine.SAMPLE_RATE, AudioFormat.ENCODING_PCM_16BIT, 2)
+                callback.done()
+            }
         } catch (_: Throwable) {
-            callback.error()
+            if (!started || !isCancelled()) {
+                runCatching { callback.error() }
+            } else {
+                runCatching { callback.done() }
+            }
         }
     }
 }

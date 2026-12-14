@@ -58,4 +58,5 @@ target_include_directories(ailin2_native PRIVATE
     ${ESPEAK_DIR}/include
 )
 target_compile_options(ailin2_native PRIVATE -O2 -std=c++17)
+target_link_options(ailin2_native PRIVATE "-Wl,-z,max-page-size=16384")
 target_link_libraries(ailin2_native PRIVATE ailin2_espeak_static m log)

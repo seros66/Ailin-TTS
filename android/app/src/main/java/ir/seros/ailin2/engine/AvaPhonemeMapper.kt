@@ -29,9 +29,9 @@ object AvaPhonemeMapper {
     val VOWELS: Set<String> = SYMBOLS.drop(46).toSet()
 
     val REPR1_TO_IPA: Map<Char, String> = mapOf(
-        'a' to "a", 'A' to "ɑ", 'e' to "e", 'o' to "o", 'i' to "i", 'u' to "u",
+        'a' to "a", 'A' to "ɑ", 'e' to "e", 'o' to "o", 'O' to "oː", 'i' to "i", 'u' to "u",
         'p' to "p", 'b' to "b", 't' to "t", 'd' to "d", 'k' to "k", 'g' to "ɡ", 'q' to "q", '?' to "ʔ",
-        'f' to "f", 'v' to "v", 's' to "s", 'z' to "z", 'S' to "ʃ", 'Z' to "ʒ", ';' to "ʒ", 'x' to "x", 'h' to "h",
+        'f' to "f", 'v' to "v", 's' to "s", 'z' to "z", 'S' to "ʃ", '$' to "ʃ", 'Z' to "ʒ", ';' to "ʒ", 'x' to "x", 'h' to "h",
         'C' to "tʃ", 'j' to "dʒ", 'm' to "m", 'n' to "n", 'l' to "l", 'r' to "r", 'y' to "j",
     )
 
@@ -72,10 +72,17 @@ object AvaPhonemeMapper {
         val out = mutableListOf<Pair<Boolean, String>>()
         var start = 0
         for (i in folded.indices) {
-            if (folded[i] !in PUNCTUATION) continue
+            val ch = folded[i]
+            if (ch !in PUNCTUATION) continue
+            // Keep word-internal apostrophes intact (e.g. "don't", "it's", "Google's", "you're")
+            if (ch == '\'' && i > 0 && i + 1 < folded.length &&
+                folded[i - 1].isLetterOrDigit() && folded[i + 1].isLetter()
+            ) {
+                continue
+            }
             val seg = folded.substring(start, i).trim()
             if (seg.isNotEmpty()) out.add(false to seg)
-            out.add(true to folded[i].toString())
+            out.add(true to ch.toString())
             start = i + 1
         }
         val tail = folded.substring(start).trim()
@@ -92,7 +99,7 @@ object AvaPhonemeMapper {
                 rawW.endsWith("-e") && rawW.length > 2 -> rawW.dropLast(2) to "e"
                 else -> rawW to ""
             }
-            var stem = rawStem.replace("-", "")
+            var stem = rawStem.replace("-", "").replace("$", "S")
             if (stem.length >= 2 && stem[0] == '?' && stem[1] in "aAeoiu") {
                 stem = stem.substring(1)
             }

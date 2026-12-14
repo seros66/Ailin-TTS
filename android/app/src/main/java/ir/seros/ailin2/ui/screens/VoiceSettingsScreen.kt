@@ -1,6 +1,7 @@
 package ir.seros.ailin2.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -8,9 +9,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,25 +23,31 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import ir.seros.ailin2.BuildConfig
 import ir.seros.ailin2.data.AppThemeMode
 import ir.seros.ailin2.data.SettingsState
 import ir.seros.ailin2.data.VoiceTuning
 import ir.seros.ailin2.ui.theme.AvaIcons
 import ir.seros.ailin2.ui.theme.LocalAvaColors
-import kotlin.math.abs
 
 @Composable
 fun VoiceSettingsScreen(
@@ -52,264 +59,248 @@ fun VoiceSettingsScreen(
     onToggleKeyboardNames: (Boolean) -> Unit,
     onToggleCache: (Boolean) -> Unit,
     onThemeChange: (AppThemeMode) -> Unit,
-    onPlaySample: () -> Unit,
 ) {
     val c = LocalAvaColors.current
-    val uriHandler = LocalUriHandler.current
-    val presets = listOf(1.0f, 1.5f, 2.0f, 2.5f, 3.0f)
     val tuning = settings.voiceTuning
+
+    var sliderSpeed by remember { mutableFloatStateOf(tuning.speed) }
+    var sliderPitch by remember { mutableFloatStateOf(tuning.pitchSemitones) }
+    var sliderRange by remember { mutableFloatStateOf(tuning.pitchRange) }
+    var sliderGain by remember { mutableFloatStateOf(tuning.gainDb) }
+
+    LaunchedEffect(tuning.speed, tuning.pitchSemitones, tuning.pitchRange, tuning.gainDb) {
+        sliderSpeed = tuning.speed
+        sliderPitch = tuning.pitchSemitones
+        sliderRange = tuning.pitchRange
+        sliderGain = tuning.gainDb
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // Active voice card
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = c.card,
-            border = BorderStroke(1.5.dp, c.line),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                Text("صدای فعال: ${settings.faVoice.labelFa}", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = c.ink)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "صدای دوزبانه اختصاصی فارسی و انگلیسی (مدل سبک ۱۱.۸۹ مگابایتی با تصفیه استودیویی)",
-                    fontSize = 12.5.sp,
-                    color = c.muted,
-                )
-                Spacer(Modifier.height(10.dp))
-                OutlinedButton(
-                    onClick = onPlaySample,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.2.dp, c.accent),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 44.dp),
-                ) {
-                    Icon(AvaIcons.VolumeUp, contentDescription = null, tint = c.accent)
-                    Spacer(Modifier.width(6.dp))
-                    Text("تست صدای آیلین (فارسی + انگلیسی)", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = c.accent)
-                }
-            }
-        }
+        SettingsSectionHeader("تنظیمات صدا")
 
-        // Expandable 1: Voice tuning
-        ExpandableCard(
-            title = "تنظیم صدا (سرعت، گام، لحن، بلندی)",
-            subtitle = "سرعت فعلی: ${"%.2f".format(tuning.speed)}×",
-            initiallyExpanded = true,
+        // Speed with flanking - / + steppers on one clean row
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+            Text("سرعت گفتار", fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = c.ink)
+            Text("${"%.2f".format(sliderSpeed)}×", fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = c.accent)
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            OutlinedButton(
+                onClick = {
+                    val next = (tuning.speed - 0.10f).coerceIn(0.65f, 3.5f)
+                    sliderSpeed = next
+                    onTuningChange(tuning.copy(speed = next))
+                },
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, c.line),
+                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier
+                    .size(44.dp)
+                    .semantics { contentDescription = "کاهش سرعت" },
             ) {
-                Text("سرعت", fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = c.ink)
-                Text("${"%.2f".format(tuning.speed)}×", fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = c.accent)
+                Icon(AvaIcons.Remove, contentDescription = null, tint = c.ink)
             }
             Slider(
-                value = tuning.speed,
-                onValueChange = { v -> onTuningChange(tuning.copy(speed = v)) },
+                value = sliderSpeed,
+                onValueChange = { sliderSpeed = it },
+                onValueChangeFinished = {
+                    onTuningChange(tuning.copy(speed = sliderSpeed.coerceIn(0.65f, 3.5f)))
+                },
                 valueRange = 0.65f..3.5f,
                 colors = SliderDefaults.colors(thumbColor = c.accent, activeTrackColor = c.accent),
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                for (p in presets) {
-                    val selected = abs(tuning.speed - p) < 0.06f
-                    Button(
-                        onClick = { onTuningChange(tuning.copy(speed = p)) },
-                        shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (selected) c.ink else c.soft,
-                            contentColor = if (selected) c.card else c.ink,
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 42.dp),
-                    ) {
-                        Text("${"%.1f".format(p)}×", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text("زیر و بم (Pitch)", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = c.ink)
-                val sign = if (tuning.pitchSemitones > 0f) "+" else ""
-                Text("$sign${"%.1f".format(tuning.pitchSemitones)} st", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = c.accent)
-            }
-            Slider(
-                value = tuning.pitchSemitones,
-                onValueChange = { v -> onTuningChange(tuning.copy(pitchSemitones = v)) },
-                valueRange = -6.0f..6.0f,
-                steps = 23,
-                colors = SliderDefaults.colors(thumbColor = c.accent, activeTrackColor = c.accent),
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text("رسایی لحن", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = c.ink)
-                Text("${"%.2f".format(tuning.pitchRange)}", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = c.accent)
-            }
-            Slider(
-                value = tuning.pitchRange,
-                onValueChange = { v -> onTuningChange(tuning.copy(pitchRange = v)) },
-                valueRange = 0.70f..1.40f,
-                colors = SliderDefaults.colors(thumbColor = c.accent, activeTrackColor = c.accent),
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text("بلندی صدا (dB)", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = c.ink)
-                val gSign = if (tuning.gainDb > 0f) "+" else ""
-                Text("$gSign${"%.1f".format(tuning.gainDb)} dB", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = c.accent)
-            }
-            Slider(
-                value = tuning.gainDb,
-                onValueChange = { v -> onTuningChange(tuning.copy(gainDb = v)) },
-                valueRange = -6.0f..6.0f,
-                steps = 23,
-                colors = SliderDefaults.colors(thumbColor = c.accent, activeTrackColor = c.accent),
-            )
-        }
-
-        // Expandable 2: Speech & studio options
-        ExpandableCard(
-            title = "امکانات گفتار و شکلک‌ها",
-            subtitle = "شکلک‌ها: ${if (settings.enableEmojis) "روشن" else "خاموش"} • اعداد و تصفیه صدا",
-            initiallyExpanded = false,
-        ) {
-            AccessibleToggleRow(
-                title = "خواندن شکلک‌ها (ایموجی)",
-                subtitle = "تلفظ فارسی ایموجی‌ها و کلیدهای عددی در پیام‌ها",
-                checked = settings.enableEmojis,
-                onCheckedChange = onToggleEmojis,
-            )
-            HorizontalDivider(color = c.line)
-            AccessibleToggleRow(
-                title = "فیلتر تصفیه استودیویی (Wiener + EQ)",
-                subtitle = "حذف نویز رادیویی/کاست و هیس",
-                checked = settings.enableStudioFilter,
-                onCheckedChange = onToggleStudioFilter,
-            )
-            HorizontalDivider(color = c.line)
-            AccessibleToggleRow(
-                title = "تبدیل اعداد، ساعت و شماره موبایل",
-                subtitle = "خواندن طبیعی شماره تلفن، کارت، درصد و زمان به فارسی",
-                checked = settings.convertNumbers,
-                onCheckedChange = onToggleNumbers,
-            )
-            HorizontalDivider(color = c.line)
-            AccessibleToggleRow(
-                title = "تلفظ حروف کیبورد",
-                subtitle = "س/ص/ث، اعراب و نیم‌فاصله",
-                checked = settings.enableKeyboardNames,
-                onCheckedChange = onToggleKeyboardNames,
-            )
-            HorizontalDivider(color = c.line)
-            AccessibleToggleRow(
-                title = "حافظه فوری (Cache)",
-                subtitle = "پخش سریع عبارت‌های تکراری",
-                checked = settings.enablePhraseCache,
-                onCheckedChange = onToggleCache,
-            )
-        }
-
-        // Expandable 3: Theme selector
-        ExpandableCard(
-            title = "ظاهر برنامه",
-            subtitle = "فعلی: ${settings.themeMode.labelFa}",
-            initiallyExpanded = false,
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                for (mode in AppThemeMode.entries) {
-                    val selected = settings.themeMode == mode
-                    Button(
-                        onClick = { onThemeChange(mode) },
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (selected) c.accent else c.soft,
-                            contentColor = if (selected) c.accentInk else c.ink,
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 46.dp),
-                    ) {
-                        Text(mode.labelFa, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
-
-        // Expandable 4: Clean accurate About section for Ailin 2
-        ExpandableCard(
-            title = "درباره آیلین ۲",
-            subtitle = "نسخه ${BuildConfig.VERSION_NAME} • سیروس شکاری",
-            initiallyExpanded = false,
-        ) {
-            Text(
-                text = "آیلین ۲ (Ailin 2) یک موتور گفتار دوزبانه کاملاً آفلاین برای TalkBack و روخوانی متن با صدای ۵ (Trio Pro Velvet) و خروجی استریوی ۲۴ کیلوهرتز است.",
-                fontSize = 13.sp,
-                color = c.ink,
-            )
-            Text(
-                text = "تلفظ انگلیسی توسط هسته تعبیه‌شده eSpeak NG 1.52.0 و تلفظ فارسی با G2P عصبی + دیکشنری فارسی پردازش و با فیلتر استودیویی C++ یکدست می‌شوند.",
-                fontSize = 12.5.sp,
-                color = c.muted,
-            )
-            Text(
-                text = "شناسه بسته: ${BuildConfig.APPLICATION_ID} • نسخه ${BuildConfig.VERSION_NAME}",
-                fontSize = 12.sp,
-                color = c.muted,
-            )
-            Text(
-                text = "برنامه‌نویس و توسعه‌دهنده آیلین ۲: سیروس شکاری",
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = c.ink,
-            )
-            Button(
-                onClick = { runCatching { uriHandler.openUri("https://t.me/BartarinhaB") } },
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.accentInk),
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 46.dp),
-            ) {
-                Text("کانال تلگرام: @BartarinhaB", fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
-            }
-            HorizontalDivider(color = c.line)
-            Text(
-                text = "مبتنی بر مدل و معماری پایه tiny-ava اثر مهدی اللهیاری / OncillaAI (وزن‌ها CC BY 4.0، کد Apache-2.0)؛ موتور تلفظ انگلیسی و فرهنگ واژگان از eSpeak NG 1.52.0 (مجوز GNU GPL v3.0).",
-                fontSize = 11.5.sp,
-                color = c.muted,
+                    .weight(1f)
+                    .semantics { contentDescription = "سرعت گفتار" },
             )
+            OutlinedButton(
+                onClick = {
+                    val next = (tuning.speed + 0.10f).coerceIn(0.65f, 3.5f)
+                    sliderSpeed = next
+                    onTuningChange(tuning.copy(speed = next))
+                },
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, c.line),
+                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier
+                    .size(44.dp)
+                    .semantics { contentDescription = "افزایش سرعت" },
+            ) {
+                Icon(AvaIcons.Add, contentDescription = null, tint = c.ink)
+            }
         }
+
+        val pitchSign = if (sliderPitch > 0f) "+" else ""
+        SettingSliderRow(
+            label = "زیر و بم",
+            valueText = "$pitchSign${"%.1f".format(sliderPitch)} st",
+            value = sliderPitch,
+            onValueChange = { sliderPitch = it },
+            onValueChangeFinished = {
+                onTuningChange(tuning.copy(pitchSemitones = sliderPitch.coerceIn(-6.0f, 6.0f)))
+            },
+            valueRange = -6.0f..6.0f,
+            steps = 23,
+        )
+
+        SettingSliderRow(
+            label = "رسایی لحن",
+            valueText = "${"%.2f".format(sliderRange)}",
+            value = sliderRange,
+            onValueChange = { sliderRange = it },
+            onValueChangeFinished = {
+                onTuningChange(tuning.copy(pitchRange = sliderRange.coerceIn(0.70f, 1.40f)))
+            },
+            valueRange = 0.70f..1.40f,
+            steps = 0,
+        )
+
+        val gainSign = if (sliderGain > 0f) "+" else ""
+        SettingSliderRow(
+            label = "بلندی صدا",
+            valueText = "$gainSign${"%.1f".format(sliderGain)} dB",
+            value = sliderGain,
+            onValueChange = { sliderGain = it },
+            onValueChangeFinished = {
+                onTuningChange(tuning.copy(gainDb = sliderGain.coerceIn(-6.0f, 6.0f)))
+            },
+            valueRange = -6.0f..6.0f,
+            steps = 23,
+        )
+
+        if (tuning != VoiceTuning()) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = { onTuningChange(VoiceTuning()) }) {
+                    Text("بازگردانی پیش‌فرض", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = c.accent)
+                }
+            }
+        }
+
+        HorizontalDivider(color = c.line, modifier = Modifier.padding(vertical = 4.dp))
+
+        SettingsSectionHeader("تنظیمات گفتار")
+
+        SingleLineSwitchRow(
+            title = "خواندن شکلک‌ها (ایموجی)",
+            checked = settings.enableEmojis,
+            onCheckedChange = onToggleEmojis,
+        )
+        HorizontalDivider(color = c.line)
+        SingleLineSwitchRow(
+            title = "خواندن اعداد، درصد و مثبت و منفی",
+            checked = settings.convertNumbers,
+            onCheckedChange = onToggleNumbers,
+        )
+        HorizontalDivider(color = c.line)
+        SingleLineSwitchRow(
+            title = "تلفظ حروف کیبورد و اعراب",
+            checked = settings.enableKeyboardNames,
+            onCheckedChange = onToggleKeyboardNames,
+        )
+        HorizontalDivider(color = c.line)
+        SingleLineSwitchRow(
+            title = "فیلتر شفاف‌سازی صدا",
+            checked = settings.enableStudioFilter,
+            onCheckedChange = onToggleStudioFilter,
+        )
+        HorizontalDivider(color = c.line)
+        SingleLineSwitchRow(
+            title = "حافظه فوری (کش)",
+            checked = settings.enablePhraseCache,
+            onCheckedChange = onToggleCache,
+        )
+
+        HorizontalDivider(color = c.line, modifier = Modifier.padding(vertical = 4.dp))
+
+        SettingsSectionHeader("ظاهر برنامه")
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for (mode in AppThemeMode.entries) {
+                val isSelected = settings.themeMode == mode
+                Button(
+                    onClick = { onThemeChange(mode) },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isSelected) c.accent else c.soft,
+                        contentColor = if (isSelected) c.accentInk else c.ink,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 46.dp)
+                        .semantics { selected = isSelected },
+                ) {
+                    Text(mode.labelFa, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        Spacer(Modifier.heightIn(min = 12.dp))
     }
 }
 
 @Composable
-private fun AccessibleToggleRow(
+private fun SettingsSectionHeader(title: String) {
+    val c = LocalAvaColors.current
+    Text(
+        text = title,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.Bold,
+        color = c.accent,
+        modifier = Modifier
+            .padding(top = 4.dp, bottom = 2.dp)
+            .semantics { heading() },
+    )
+}
+
+@Composable
+private fun SettingSliderRow(
+    label: String,
+    valueText: String,
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit,
+    valueRange: ClosedFloatingPointRange<Float>,
+    steps: Int,
+) {
+    val c = LocalAvaColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = c.ink)
+        Text(valueText, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = c.accent)
+    }
+    Slider(
+        value = value,
+        onValueChange = onValueChange,
+        onValueChangeFinished = onValueChangeFinished,
+        valueRange = valueRange,
+        steps = steps,
+        colors = SliderDefaults.colors(thumbColor = c.accent, activeTrackColor = c.accent),
+        modifier = Modifier.semantics { contentDescription = label },
+    )
+}
+
+@Composable
+private fun SingleLineSwitchRow(
     title: String,
-    subtitle: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
@@ -318,19 +309,23 @@ private fun AccessibleToggleRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
+            .clickable(role = Role.Switch) { onCheckedChange(!checked) }
             .padding(vertical = 4.dp)
             .semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = c.ink)
-            Text(subtitle, fontSize = 11.5.sp, color = c.muted)
-        }
+        Text(
+            text = title,
+            fontSize = 14.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = c.ink,
+            modifier = Modifier.weight(1f),
+        )
         Spacer(Modifier.width(12.dp))
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
+            onCheckedChange = null,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = c.accentInk,
                 checkedTrackColor = c.accent,

@@ -1,6 +1,7 @@
 package ir.seros.ailin2.data
 
 import android.content.Context
+import android.os.UserManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,8 +14,96 @@ enum class AppThemeMode(val labelFa: String) {
     HIGH_CONTRAST("کنتراست بالا"),
 }
 
-enum class FaVoice(val id: String, val voiceIndex: Long, val labelFa: String) {
-    AILIN("ailin2", 4L, "آیلین ۲"),
+enum class FaVoice(
+    val id: String,
+    val profileId: Int,
+    val faVoiceIndex: Long,
+    val enVoiceIndex: Long,
+    val faPitchSt: Float,
+    val enPitchSt: Float,
+    val faPitchRange: Float,
+    val enPitchRange: Float,
+    val labelFa: String,
+    val subtitleFa: String,
+    val sampleSentenceFa: String,
+) {
+    VELVET(
+        id = "velvet",
+        profileId = 0,
+        faVoiceIndex = 4L,
+        enVoiceIndex = 5L,
+        faPitchSt = -2.90f,
+        enPitchSt = -5.00f,
+        faPitchRange = 0.672f,
+        enPitchRange = 0.595f,
+        labelFa = "آیلین یک",
+        subtitleFa = "صدای مخملی و نرم با وضوح کامل",
+        sampleSentenceFa = "سلام! صدای آیلین یک با لحن نرم و مخملی برای مطالعه کتاب، پیام‌ها و استفاده روزمره طراحی شده است.",
+    ),
+    CLASSIC(
+        id = "classic",
+        profileId = 1,
+        faVoiceIndex = 4L,
+        enVoiceIndex = 5L,
+        faPitchSt = -0.30f,
+        enPitchSt = -2.55f,
+        faPitchRange = 1.06f,
+        enPitchRange = 0.86f,
+        labelFa = "آیلین دو",
+        subtitleFa = "صدای شفاف و پرطراوت",
+        sampleSentenceFa = "درود! امروز هوا دلپذیر است و ساعت نه و سی دقیقه برای مرور خبرها و پیام‌های Telegram آماده هستیم.",
+    ),
+    LEGACY_V1(
+        id = "legacy",
+        profileId = 2,
+        faVoiceIndex = 6L,
+        enVoiceIndex = 6L,
+        faPitchSt = 0.00f,
+        enPitchSt = 0.00f,
+        faPitchRange = 1.02f,
+        enPitchRange = 1.02f,
+        labelFa = "آیلین سه",
+        subtitleFa = "صدای کلاسیک نسخه اولیه",
+        sampleSentenceFa = "وقت بخیر! چهارشنبه و پنجشنبه بیشترین سرعت و شفافیت را در خواندن متن‌های فارسی و انگلیسی تجربه می‌کنید.",
+    ),
+    AILIN_4(
+        id = "ailin4",
+        profileId = 3,
+        faVoiceIndex = 7L,
+        enVoiceIndex = 7L,
+        faPitchSt = -1.20f,
+        enPitchSt = -1.60f,
+        faPitchRange = 0.86f,
+        enPitchRange = 0.86f,
+        labelFa = "آیلین چهار",
+        subtitleFa = "صدای متعادل و خوش‌آهنگ استودیویی",
+        sampleSentenceFa = "خوش آمدید! گوشی Samsung با اینترنت Wi-Fi و برنامه WhatsApp بدون مکث و کاملاً واضح خوانده می‌شود.",
+    ),
+    AILIN_5(
+        id = "ailin5",
+        profileId = 4,
+        faVoiceIndex = 8L,
+        enVoiceIndex = 8L,
+        faPitchSt = -1.40f,
+        enPitchSt = -1.70f,
+        faPitchRange = 0.84f,
+        enPitchRange = 0.84f,
+        labelFa = "آیلین پنج",
+        subtitleFa = "صدای گرم، متین و یکدست",
+        sampleSentenceFa = "روز خوبی داشته باشید! تلفظ کلمات پرکاربرد مانند Android و Google در این حالت کاملاً یکپارچه و آرام است.",
+    );
+
+    val voiceIndex: Long get() = faVoiceIndex
+
+    companion object {
+        fun fromId(raw: String?): FaVoice = when (raw?.trim()?.lowercase()) {
+            "classic", "ailin2" -> CLASSIC
+            "legacy", "legacy_v1", "ailin3" -> LEGACY_V1
+            "ailin4", "blend4" -> AILIN_4
+            "ailin5", "parisa_deep" -> AILIN_5
+            else -> VELVET
+        }
+    }
 }
 
 data class VoiceTuning(
@@ -31,7 +120,7 @@ data class DictEntry(
 )
 
 data class SettingsState(
-    val faVoice: FaVoice = FaVoice.AILIN,
+    val faVoice: FaVoice = FaVoice.VELVET,
     val voiceTuning: VoiceTuning = VoiceTuning(speed = 1.08f, pitchSemitones = 0.0f, pitchRange = 1.00f, gainDb = 0.0f),
     val convertNumbers: Boolean = true,
     val enableEnglishIpa: Boolean = true,
@@ -52,13 +141,37 @@ data class SettingsState(
 val DEFAULT_CUSTOM_DICT = emptyList<DictEntry>()
 
 class SettingsStore(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences("ailin2_prefs", Context.MODE_PRIVATE)
+    private val appCtx = context.applicationContext
+    private val dpCtx = appCtx.createDeviceProtectedStorageContext()
+    private val prefs = run {
+        val unlocked = runCatching {
+            appCtx.getSystemService(UserManager::class.java)?.isUserUnlocked ?: true
+        }.getOrDefault(true)
+        if (unlocked) {
+            val dp = dpCtx.getSharedPreferences("ailin2_prefs", Context.MODE_PRIVATE)
+            if (!dp.getBoolean("_dp_migrated", false)) {
+                runCatching { dpCtx.moveSharedPreferencesFrom(appCtx, "ailin2_prefs") }
+                dpCtx.getSharedPreferences("ailin2_prefs", Context.MODE_PRIVATE)
+                    .edit().putBoolean("_dp_migrated", true).apply()
+            }
+        }
+        dpCtx.getSharedPreferences("ailin2_prefs", Context.MODE_PRIVATE)
+    }
     private val _state = MutableStateFlow(load())
     val state: StateFlow<SettingsState> = _state.asStateFlow()
 
     private fun load(): SettingsState {
         val themeName = prefs.getString("theme_mode", AppThemeMode.LIGHT.name) ?: AppThemeMode.LIGHT.name
         val theme = runCatching { AppThemeMode.valueOf(themeName) }.getOrDefault(AppThemeMode.LIGHT)
+        val faVoice = FaVoice.fromId(prefs.getString("fa_voice", FaVoice.VELVET.id))
+
+        if (!prefs.getBoolean("_velvet_cal_v2", false)) {
+            prefs.edit()
+                .putFloat("ailin_pitch_st", 0.0f)
+                .putFloat("ailin_pitch_range", 1.00f)
+                .putBoolean("_velvet_cal_v2", true)
+                .apply()
+        }
 
         val tuning = VoiceTuning(
             speed = prefs.getFloat("ailin_speed", 1.08f).coerceIn(0.65f, 3.5f),
@@ -70,7 +183,7 @@ class SettingsStore(context: Context) {
         val dictJson = prefs.getString("custom_dict", null)
         val dict = if (dictJson != null) DictionarySerializer.parseFlexible(dictJson) else DEFAULT_CUSTOM_DICT
         return SettingsState(
-            faVoice = FaVoice.AILIN,
+            faVoice = faVoice,
             voiceTuning = tuning,
             convertNumbers = prefs.getBoolean("convert_numbers", true),
             enableEnglishIpa = true,
@@ -85,9 +198,11 @@ class SettingsStore(context: Context) {
     }
 
     fun update(transform: (SettingsState) -> SettingsState) {
-        val next = transform(_state.value)
+        val prev = _state.value
+        val next = transform(prev)
         _state.value = next
-        prefs.edit()
+        val ed = prefs.edit()
+            .putString("fa_voice", next.faVoice.id)
             .putFloat("ailin_speed", next.voiceTuning.speed)
             .putFloat("ailin_pitch_st", next.voiceTuning.pitchSemitones)
             .putFloat("ailin_pitch_range", next.voiceTuning.pitchRange)
@@ -100,8 +215,10 @@ class SettingsStore(context: Context) {
             .putBoolean("enable_phrase_cache", next.enablePhraseCache)
             .putBoolean("auto_balance_loudness", next.autoBalanceLoudness)
             .putString("theme_mode", next.themeMode.name)
-            .putString("custom_dict", DictionarySerializer.toCompactJson(next.customDictionary))
-            .apply()
+        if (next.customDictionary !== prev.customDictionary) {
+            ed.putString("custom_dict", DictionarySerializer.toCompactJson(next.customDictionary))
+        }
+        ed.apply()
     }
 
     fun addDictEntry(source: String, replacement: String, note: String = "دلخواه") {

@@ -3,17 +3,20 @@ package ir.seros.ailin2.engine
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Streaming 24 kHz stereo PCM-16 AudioTrack wrapper with immediate stop support.
- * Keeps a single AudioTrack open across chunks of one utterance for gapless playback.
+ * Streaming 24 kHz stereo PCM-16 AudioTrack wrapper with immediate stop support
+ * and clean hardware buffer draining so sentence endings are never clipped.
  */
 class SimpleAudioPlayer {
     @Volatile
     private var track: AudioTrack? = null
+    private val writtenFrames = AtomicLong(0L)
 
     fun startStream(): AudioTrack {
         stop()
+        writtenFrames.set(0L)
         val minBuf = AudioTrack.getMinBufferSize(
             AvaEngine.SAMPLE_RATE,
             AudioFormat.CHANNEL_OUT_STEREO,
@@ -50,6 +53,7 @@ class SimpleAudioPlayer {
                 val len = minOf(chunk, pcm16.size - offset)
                 val written = t.write(pcm16, offset, len)
                 if (written <= 0) break
+                writtenFrames.addAndGet((written / 4).toLong())
                 offset += written
             }
         } catch (_: IllegalStateException) {
@@ -59,11 +63,27 @@ class SimpleAudioPlayer {
 
     fun finishStream(t: AudioTrack, isCancelled: () -> Boolean) {
         try {
-            if (!isCancelled()) {
+            if (!isCancelled() && track === t) {
+                val speechFrames = writtenFrames.get()
+                if (speechFrames > 0L) {
+                    // Pad 160 ms of clean silence and wait for AudioTrack hardware head to clear all speech frames
+                    val padBytes = ByteArray(3840 * 4)
+                    writeChunk(t, padBytes, isCancelled)
+                    val target = speechFrames + 1200L // speech + 50 ms margin
+                    val deadline = System.currentTimeMillis() + 1800L
+                    while (!isCancelled() && track === t && System.currentTimeMillis() < deadline) {
+                        val played = t.playbackHeadPosition.toLong() and 0xFFFFFFFFL
+                        if (played >= target) break
+                        if (t.playState != AudioTrack.PLAYSTATE_PLAYING) break
+                        Thread.sleep(12L)
+                    }
+                }
                 t.stop()
             }
         } catch (_: IllegalStateException) {
             // Stopped externally
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
         } finally {
             runCatching { t.release() }
             if (track === t) track = null

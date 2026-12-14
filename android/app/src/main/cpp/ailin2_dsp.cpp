@@ -157,7 +157,15 @@ void allpass1(const float* in, float* out, int len, int sr, float fc) {
     }
 }
 
-void wiener_dehiss(float* s, int len, int sr, const float* noise_psd, float alpha_hi) {
+void wiener_dehiss(
+    float* s,
+    int len,
+    int sr,
+    const float* noise_psd,
+    float alpha_hi,
+    bool preserve_low_band,
+    bool adaptive_psd = false
+) {
     if (len < 256) return;
     const FftTables& tbl = get_fft_tables();
     const int pad = kNfft;
@@ -229,12 +237,42 @@ void wiener_dehiss(float* s, int len, int sr, const float* noise_psd, float alph
     } else if (!frms.empty()) {
         speech_ref = *std::max_element(frms.begin(), frms.end()) * 0.5f;
     }
-    const float quiet_thr = speech_ref * 0.042f;
+    const float quiet_thr = speech_ref * (adaptive_psd ? 0.060f : 0.042f);
     const float hz_per_bin = static_cast<float>(sr) / static_cast<float>(kNfft);
+
+    // Optional dynamic per-utterance PSD estimate for blends with higher breath/cassette floor
+    std::vector<float> eff_psd(noise_psd, noise_psd + kHalfBins);
+    if (adaptive_psd && n_frames >= 8) {
+        std::vector<float> sorted_r = frms;
+        size_t q_idx = static_cast<size_t>(0.22 * static_cast<double>(sorted_r.size() - 1));
+        std::nth_element(sorted_r.begin(), sorted_r.begin() + q_idx, sorted_r.end());
+        float q_lim = std::max(sorted_r[q_idx], 0.0025f);
+        std::vector<double> dyn_sum(kHalfBins, 0.0);
+        int dyn_cnt = 0;
+        for (int t = 0; t < n_frames; ++t) {
+            if (frms[t] <= q_lim) {
+                const float* m_row = &mag2[static_cast<size_t>(t) * kHalfBins];
+                for (int b = 0; b < kHalfBins; ++b) dyn_sum[b] += static_cast<double>(m_row[b]);
+                ++dyn_cnt;
+            }
+        }
+        if (dyn_cnt >= 2) {
+            float inv_c = 1.0f / static_cast<float>(dyn_cnt);
+            for (int b = 0; b < kHalfBins; ++b) {
+                float d = static_cast<float>(dyn_sum[b]) * inv_c;
+                if (d > eff_psd[b]) eff_psd[b] = d;
+            }
+        }
+    }
 
     std::vector<float> alpha_f(kHalfBins);
     for (int b = 0; b < kHalfBins; ++b) {
-        alpha_f[b] = (b * hz_per_bin >= 1400.0f) ? alpha_hi : (alpha_hi * 0.55f);
+        float freq = b * hz_per_bin;
+        if (preserve_low_band && freq < 1250.0f) {
+            alpha_f[b] = 0.0f;
+        } else {
+            alpha_f[b] = (freq >= 1400.0f) ? alpha_hi : (alpha_hi * 0.55f);
+        }
     }
 
     std::vector<float> g_prev(kHalfBins, 1.0f);
@@ -250,11 +288,16 @@ void wiener_dehiss(float* s, int len, int sr, const float* noise_psd, float alph
         const float* i_arr = &spec_im[static_cast<size_t>(t) * kHalfBins];
 
         for (int b = 0; b < kHalfBins; ++b) {
-            float snr = std::max(0.0f, m_row[b] / (noise_psd[b] + 1e-12f) - 1.0f);
-            float raw_g = snr / (snr + alpha_f[b] + 1e-6f);
-            float g = std::max(g_min, raw_g);
-            float coeff = (g > g_prev[b]) ? 0.20f : 0.68f;
-            float sm_g = coeff * g_prev[b] + (1.0f - coeff) * g;
+            float sm_g;
+            if (preserve_low_band && (b * hz_per_bin) < 1250.0f) {
+                sm_g = 1.0f;
+            } else {
+                float snr = std::max(0.0f, m_row[b] / (eff_psd[b] + 1e-12f) - 1.0f);
+                float raw_g = snr / (snr + alpha_f[b] + 1e-6f);
+                float g = std::max(g_min, raw_g);
+                float coeff = (g > g_prev[b]) ? 0.20f : 0.68f;
+                sm_g = coeff * g_prev[b] + (1.0f - coeff) * g;
+            }
             g_prev[b] = sm_g;
 
             re[b] = static_cast<double>(r_arr[b] * sm_g);
@@ -321,25 +364,75 @@ void pause_gate(float* s, int len, int sr, float ratio_to_speech) {
         std::nth_element(act.begin(), act.begin() + idx85, act.end());
         sp_rms = act[idx85];
     }
-    const float thr = std::max(0.0008f, sp_rms * ratio_to_speech);
+    const float thr = std::max(0.0006f, sp_rms * ratio_to_speech);
     const float thr_lo = thr * 0.25f;
     const float thr_span = 0.75f * thr;
-    const float a_atk = std::exp(-1.0f / (0.0015f * static_cast<float>(sr)));
-    const float a_rel = std::exp(-1.0f / (0.050f * static_cast<float>(sr)));
+    const float a_atk = std::exp(-1.0f / (0.0010f * static_cast<float>(sr)));
+    const float a_rel = std::exp(-1.0f / (0.065f * static_cast<float>(sr)));
+    // Guard final 100ms before trailing fade so quiet sentence-ending consonants (/s/, /t/ in "است") stay crisp
+    const int tail_guard_start = std::max(0, len - static_cast<int>(0.110f * static_cast<float>(sr)));
     float cur_g = 1.0f;
     for (int i = 0; i < len; ++i) {
         float ri = rms[i];
         float target = 1.0f;
         if (ri <= thr_lo) {
-            target = 0.0f;
+            target = (i >= tail_guard_start) ? 0.35f : 0.0f;
         } else if (ri < thr) {
             float r = (ri - thr_lo) / thr_span;
             target = r * r;
+            if (i >= tail_guard_start) target = std::max(0.45f, target);
         }
         float c = (target > cur_g) ? a_atk : a_rel;
         cur_g = c * cur_g + (1.0f - c) * target;
         s[i] *= cur_g;
     }
+}
+
+void compact_internal_pauses(std::vector<float>& work, int sr, int max_pause_ms) {
+    const int n = static_cast<int>(work.size());
+    const int tail_safe = static_cast<int>(0.140f * static_cast<float>(sr));
+    if (n <= sr / 3 || n <= tail_safe + 480) return;
+    float pk = 0.0f;
+    for (int i = 0; i < n; ++i) {
+        float ax = std::fabs(work[i]);
+        if (ax > pk) pk = ax;
+    }
+    if (pk < 1e-4f) return;
+    const float sil_thr = std::max(0.0045f, pk * 0.015f);
+    const int hop = std::max(64, sr / 200); // ~5 ms
+    const int max_pause_samp = std::max(hop * 2, (max_pause_ms * sr) / 1000);
+    const int scan_end = n - tail_safe;
+
+    std::vector<float> out;
+    out.reserve(static_cast<size_t>(n));
+    int pos = 0;
+    bool in_sil = false;
+    int sil_start = 0;
+    for (int i = 0; i < scan_end; i += hop) {
+        int seg_end = std::min(scan_end, i + hop);
+        float seg_max = 0.0f;
+        for (int k = i; k < seg_end; ++k) {
+            float ax = std::fabs(work[k]);
+            if (ax > seg_max) seg_max = ax;
+        }
+        if (seg_max < sil_thr) {
+            if (!in_sil) {
+                in_sil = true;
+                sil_start = i;
+            }
+        } else if (in_sil) {
+            if (i - sil_start > max_pause_samp) {
+                int half = max_pause_samp / 2;
+                out.insert(out.end(), work.begin() + pos, work.begin() + sil_start + half);
+                pos = i - (max_pause_samp - half);
+            }
+            in_sil = false;
+        }
+    }
+    if (pos < n) {
+        out.insert(out.end(), work.begin() + pos, work.end());
+    }
+    if (!out.empty()) work.swap(out);
 }
 
 int find_pitch_period(const float* s, int offset, int min_p, int max_p) {
@@ -387,11 +480,12 @@ inline int16_t float_to_s16(float x) {
 
 } // namespace
 
-AILIN2_DSP_API void AILIN2_CDECL ailin2_clean_span(
+AILIN2_DSP_API void AILIN2_CDECL ailin2_clean_span_profile(
     float* samples,
     int len,
     int sample_rate,
     int is_en,
+    int profile,
     int* out_start,
     int* out_len
 ) {
@@ -399,16 +493,42 @@ AILIN2_DSP_API void AILIN2_CDECL ailin2_clean_span(
     if (out_len) *out_len = len;
     if (!samples || len < 256 || sample_rate <= 0) return;
 
-    high_pass(samples, len, sample_rate, 75.0f, 0.7071f);
-    low_pass(samples, len, sample_rate, 9400.0f, 0.5411961f);
-    low_pass(samples, len, sample_rate, 9400.0f, 1.3065630f);
-
-    wiener_dehiss(samples, len, sample_rate, is_en ? kNoisePsdEn : kNoisePsdFa, is_en ? 1.65f : 1.90f);
-
-    // Match English spectral warmth/tilt closer to Persian Voice #4 so switching sounds cohesive
-    if (is_en) {
-        peaking_eq(samples, len, sample_rate, 210.0f, 1.3f, 0.75f);
-        peaking_eq(samples, len, sample_rate, 4200.0f, -1.6f, 0.75f);
+    if (profile == 2) {
+        // Legacy v1 (Hybrid 33 / ailin_dsp): pure 90 Hz HPF + 8.8 kHz Butter4 LPF, no Wiener damping
+        high_pass(samples, len, sample_rate, 90.0f, 0.7071f);
+        low_pass(samples, len, sample_rate, 8800.0f, 0.5411961f);
+        low_pass(samples, len, sample_rate, 8800.0f, 1.3065630f);
+    } else if (profile == 3 || profile == 4) {
+        // Ailin 4 (Mana+Parisa balanced) & Ailin 5 (Deep Parisa): adaptive ultra-clean de-hiss, crisp < 1350 Hz
+        high_pass(samples, len, sample_rate, 68.0f, 0.7071f);
+        low_pass(samples, len, sample_rate, 8400.0f, 0.5411961f);
+        low_pass(samples, len, sample_rate, 8400.0f, 1.3065630f);
+        float a_hi = (profile == 3) ? 2.35f : 2.15f;
+        wiener_dehiss(samples, len, sample_rate, is_en ? kNoisePsdEn : kNoisePsdFa, a_hi, true, true);
+        if (is_en) {
+            peaking_eq(samples, len, sample_rate, 220.0f, 0.8f, 0.75f);
+            peaking_eq(samples, len, sample_rate, 4400.0f, -0.8f, 0.75f);
+        }
+    } else if (profile == 1) {
+        // Classic (v1.0.0 backup): 75 Hz HPF + 9.4 kHz LPF + fullband Wiener
+        high_pass(samples, len, sample_rate, 75.0f, 0.7071f);
+        low_pass(samples, len, sample_rate, 9400.0f, 0.5411961f);
+        low_pass(samples, len, sample_rate, 9400.0f, 1.3065630f);
+        wiener_dehiss(samples, len, sample_rate, is_en ? kNoisePsdEn : kNoisePsdFa, is_en ? 1.65f : 1.90f, false);
+        if (is_en) {
+            peaking_eq(samples, len, sample_rate, 210.0f, 1.3f, 0.75f);
+            peaking_eq(samples, len, sample_rate, 4200.0f, -1.6f, 0.75f);
+        }
+    } else {
+        // Velvet (v1.1.0 default): 58 Hz HPF + preserve < 1250 Hz for clear /b/ onset
+        high_pass(samples, len, sample_rate, 58.0f, 0.7071f);
+        low_pass(samples, len, sample_rate, 9400.0f, 0.5411961f);
+        low_pass(samples, len, sample_rate, 9400.0f, 1.3065630f);
+        wiener_dehiss(samples, len, sample_rate, is_en ? kNoisePsdEn : kNoisePsdFa, is_en ? 1.45f : 1.70f, true);
+        if (is_en) {
+            peaking_eq(samples, len, sample_rate, 230.0f, 0.9f, 0.75f);
+            peaking_eq(samples, len, sample_rate, 4500.0f, -0.8f, 0.75f);
+        }
     }
 
     // Match active RMS to 0.14 across FA & EN spans
@@ -429,7 +549,7 @@ AILIN2_DSP_API void AILIN2_CDECL ailin2_clean_span(
         for (int i = 0; i < len; ++i) samples[i] *= gain;
     }
 
-    // Trim leading/trailing VITS silence padding down to 10 ms around speech onset/offset
+    // Trim leading/trailing VITS silence padding without clipping /b/ low-frequency voice bar
     std::vector<double> pref(static_cast<size_t>(len) + 1, 0.0);
     for (int i = 0; i < len; ++i) {
         double v = static_cast<double>(samples[i]);
@@ -448,18 +568,23 @@ AILIN2_DSP_API void AILIN2_CDECL ailin2_clean_span(
     if (peak_r < 1e-4f) return;
 
     int first_act = -1, last_act = -1;
-    const float edge_thr = std::max(0.0020f, peak_r * 0.014f);
+    const float edge_thr_start = (profile == 1)
+        ? std::max(0.0020f, peak_r * 0.014f)
+        : std::max(0.0010f, peak_r * 0.008f);
+    // Preserve quiet final consonants (/s/, /t/, /d/ in "است") at the end of sentences
+    const float edge_thr_end = std::max(0.0003f, peak_r * 0.0025f);
     for (int i = 0; i < len; ++i) {
-        if (rms[i] >= edge_thr) {
-            if (first_act < 0) first_act = i;
-            last_act = i;
-        }
+        if (first_act < 0 && rms[i] >= edge_thr_start) first_act = i;
+        if (rms[i] >= edge_thr_end) last_act = i;
     }
-    if (first_act < 0) return;
+    if (first_act < 0 || last_act < first_act) return;
 
-    const int pad_s = static_cast<int>(0.015f * sample_rate);
-    int s0 = std::max(0, first_act - pad_s);
-    int s1 = std::min(len, last_act + pad_s);
+    const float pad_start_sec = (profile == 0 || profile >= 3) ? 0.020f : 0.015f;
+    const float pad_end_sec = 0.050f;
+    const int pad_start = static_cast<int>(pad_start_sec * sample_rate);
+    const int pad_end = static_cast<int>(pad_end_sec * sample_rate);
+    int s0 = std::max(0, first_act - pad_start);
+    int s1 = std::min(len, last_act + pad_end);
     int tlen = std::max(1, s1 - s0);
     int fade = std::min(static_cast<int>(0.003f * sample_rate), tlen / 8);
     if (fade > 0) {
@@ -474,13 +599,24 @@ AILIN2_DSP_API void AILIN2_CDECL ailin2_clean_span(
     if (out_len) *out_len = tlen;
 }
 
-AILIN2_DSP_API int AILIN2_CDECL ailin2_master_max_frames(int in_len, float speed, float pitch) {
-    if (in_len <= 0) return 0;
-    float eff = std::max(0.25f, speed * pitch);
-    return static_cast<int>(std::ceil(static_cast<double>(in_len) / eff)) + 4096;
+AILIN2_DSP_API void AILIN2_CDECL ailin2_clean_span(
+    float* samples,
+    int len,
+    int sample_rate,
+    int is_en,
+    int* out_start,
+    int* out_len
+) {
+    ailin2_clean_span_profile(samples, len, sample_rate, is_en, 0, out_start, out_len);
 }
 
-AILIN2_DSP_API int AILIN2_CDECL ailin2_master_stereo_pcm16(
+AILIN2_DSP_API int AILIN2_CDECL ailin2_master_max_frames(int in_len, float speed, float pitch) {
+    if (in_len <= 0) return 0;
+    float eff = std::max(0.20f, speed * pitch);
+    return static_cast<int>(std::ceil(static_cast<double>(in_len) / eff)) + 8192;
+}
+
+AILIN2_DSP_API int AILIN2_CDECL ailin2_master_stereo_pcm16_profile(
     const float* mono_samples,
     int len,
     int sample_rate,
@@ -488,6 +624,7 @@ AILIN2_DSP_API int AILIN2_CDECL ailin2_master_stereo_pcm16(
     float pitch,
     float volume,
     int is_char_mode,
+    int profile,
     int16_t* out_stereo_pcm,
     int max_out_frames
 ) {
@@ -496,17 +633,39 @@ AILIN2_DSP_API int AILIN2_CDECL ailin2_master_stereo_pcm16(
     volume = std::max(0.0f, std::min(2.0f, volume));
 
     std::vector<float> work(mono_samples, mono_samples + len);
+    if (!is_char_mode && profile >= 3) {
+        compact_internal_pauses(work, sample_rate, 52);
+        len = static_cast<int>(work.size());
+    }
 
-    // Voice #5 (05_female_trio_pro_velvet) EQ chain
-    peaking_eq(work.data(), len, sample_rate, 190.0f, 1.4f, 0.80f);
-    peaking_eq(work.data(), len, sample_rate, 370.0f, -1.6f, 1.00f);
-    peaking_eq(work.data(), len, sample_rate, 3100.0f, 2.5f, 0.80f);
-    peaking_eq(work.data(), len, sample_rate, 6300.0f, 1.3f, 0.70f);
+    if (profile == 2) {
+        // Legacy v1 (Hybrid 33 / ailin_dsp): exact v1 EQ without heavy compressor
+        peaking_eq(work.data(), len, sample_rate, 330.0f, -1.0f, 1.00f);
+        peaking_eq(work.data(), len, sample_rate, 2900.0f, 0.9f, 0.90f);
+        pause_gate(work.data(), len, sample_rate, is_char_mode ? 0.008f : 0.016f);
+    } else if (profile == 1) {
+        // Classic (v1.0.0 backup) bright crisp EQ chain
+        peaking_eq(work.data(), len, sample_rate, 190.0f, 1.4f, 0.80f);
+        peaking_eq(work.data(), len, sample_rate, 370.0f, -1.6f, 1.00f);
+        peaking_eq(work.data(), len, sample_rate, 3100.0f, 2.5f, 0.80f);
+        peaking_eq(work.data(), len, sample_rate, 6300.0f, 1.3f, 0.70f);
+        pause_gate(work.data(), len, sample_rate, is_char_mode ? 0.006f : 0.010f);
+        soft_compressor(work.data(), len, sample_rate, -17.0f, 2.3f);
+    } else {
+        // Velvet / Ailin 4 / Ailin 5: smooth velvet EQ + subtle tube warmth + gentler pause gate preserving ending /s t/
+        const float inv_warm = 1.0f / std::tanh(1.12f);
+        for (int i = 0; i < len; ++i) {
+            work[i] = std::tanh(work[i] * 1.12f) * inv_warm;
+        }
+        peaking_eq(work.data(), len, sample_rate, 210.0f, 1.6f, 0.80f);
+        peaking_eq(work.data(), len, sample_rate, 3050.0f, -1.4f, 0.85f);
+        peaking_eq(work.data(), len, sample_rate, 6000.0f, -1.5f, 0.75f);
+        pause_gate(work.data(), len, sample_rate, is_char_mode ? 0.006f : (profile >= 3 ? 0.014f : 0.010f));
+        soft_compressor(work.data(), len, sample_rate, -17.0f, 2.3f);
+    }
 
-    pause_gate(work.data(), len, sample_rate, is_char_mode ? 0.008f : 0.022f);
-    soft_compressor(work.data(), len, sample_rate, -17.0f, 2.3f);
-
-    // Active RMS normalize to 0.215
+    // Active RMS normalize
+    const float target_rms = (profile == 2) ? 0.205f : 0.215f;
     double act_sq = 0.0;
     int act_cnt = 0;
     for (int i = 0; i < len; ++i) {
@@ -519,7 +678,7 @@ AILIN2_DSP_API int AILIN2_CDECL ailin2_master_stereo_pcm16(
     if (act_cnt > 64) {
         float cur_rms2 = static_cast<float>(std::sqrt(act_sq / static_cast<double>(act_cnt)));
         if (cur_rms2 > 1e-5f) {
-            float gain = std::min(3.0f, 0.215f / cur_rms2);
+            float gain = std::min(3.0f, target_rms / cur_rms2);
             for (int i = 0; i < len; ++i) {
                 work[i] *= gain;
                 if (std::fabs(work[i]) < 0.00015f) work[i] = 0.0f;
@@ -610,10 +769,10 @@ AILIN2_DSP_API int AILIN2_CDECL ailin2_master_stereo_pcm16(
     const int n_out = std::min(static_cast<int>(mono_final.size()), max_out_frames);
     if (n_out <= 0) return 0;
 
-    // Zero-echo all-pass stereo doubler (sub-1.5ms spread, 280..6500 Hz)
+    // Zero-echo all-pass stereo doubler (sub-1.5ms spread, 280..6500 Hz) for Velvet & Classic; pure centered stereo for Legacy v1
     std::vector<float> st_l(n_out);
     std::vector<float> st_r(n_out);
-    if (n_out >= 512) {
+    if (n_out >= 512 && profile != 2) {
         std::vector<float> band(mono_final.begin(), mono_final.begin() + n_out);
         high_pass(band.data(), n_out, sample_rate, 280.0f, 0.7071f);
         low_pass(band.data(), n_out, sample_rate, 6500.0f, 0.5411961f);
@@ -624,7 +783,7 @@ AILIN2_DSP_API int AILIN2_CDECL ailin2_master_stereo_pcm16(
         allpass1(band.data(), ap_l.data(), n_out, sample_rate, 650.0f);
         allpass1(band.data(), ap_r.data(), n_out, sample_rate, 1450.0f);
 
-        constexpr float kDoubleMix = 0.16f;
+        const float kDoubleMix = (profile == 2) ? 0.11f : 0.16f;
         const float w_l = 2.0f * kPi * 0.9f / static_cast<float>(sample_rate);
         const float w_r = 2.0f * kPi * 1.1f / static_cast<float>(sample_rate);
         for (int i = 0; i < n_out; ++i) {
@@ -678,4 +837,21 @@ AILIN2_DSP_API int AILIN2_CDECL ailin2_master_stereo_pcm16(
         out_stereo_pcm[i * 2 + 1] = float_to_s16(st_r[i] * scale);
     }
     return n_out;
+}
+
+AILIN2_DSP_API int AILIN2_CDECL ailin2_master_stereo_pcm16(
+    const float* mono_samples,
+    int len,
+    int sample_rate,
+    float speed,
+    float pitch,
+    float volume,
+    int is_char_mode,
+    int16_t* out_stereo_pcm,
+    int max_out_frames
+) {
+    return ailin2_master_stereo_pcm16_profile(
+        mono_samples, len, sample_rate, speed, pitch, volume, is_char_mode, 0,
+        out_stereo_pcm, max_out_frames
+    );
 }

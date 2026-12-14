@@ -4,8 +4,9 @@ import java.io.InputStream
 import java.util.LinkedHashMap
 
 /**
- * English word -> unified 84-symbol IPA converter backed by live embedded eSpeak NG 1.52.0 (`en-us`)
- * with static `lexicon_en.tsv`, acronym spelling, and English letter-to-phoneme fallback.
+ * English word -> unified 84-symbol IPA converter backed by live embedded eSpeak NG 1.52.0 (`en-us`),
+ * curated smartphone/UI/tech dictionary ([AilinEnDictionary]), static `lexicon_en.tsv` fallback,
+ * acronym spelling, mixed alphanumeric splitting (`5G`, `A16`, `120Hz`), and rule fallback.
  */
 class AvaEnglishPhonemizer(
     private val lexicon: Map<String, String>,
@@ -24,31 +25,56 @@ class AvaEnglishPhonemizer(
             .sortedByDescending { it.length }
 
         private val CAMEL_RE = Regex("([a-z])([A-Z])")
-        private val WORD_RE = Regex("[A-Za-z0-9]+(?:'[A-Za-z]+)?")
+        private val WORD_RE = Regex("[A-Za-z0-9]+(?:[-'][A-Za-z0-9]+)*")
+        private val MIXED_PART_RE = Regex("[A-Za-z]+|\\d+")
+        private val ORDINAL_RE = Regex("^\\d+(?:st|nd|rd|th)$")
         private val WHITESPACE_RE = Regex("\\s+")
-        private val SPECIAL_ACRONYMS = setOf("AI", "UI", "UX", "ID", "OS", "TV", "PC", "OK", "FT", "IR")
+        private val SPECIAL_ACRONYMS = setOf(
+            "AI", "UI", "UX", "ID", "OS", "TV", "PC", "OK", "FT", "IR",
+            "US", "UK", "UAE", "USA", "DJ", "PR", "VR", "AR", "XR", "IP", "IO", "IQ", "HQ", "AM", "PM",
+            "KB", "MB", "GB", "TB", "SD", "HD", "AC", "DC", "AV", "FM",
+            "VPN", "DNS", "USB", "OTP", "PUK", "NFC", "GPS", "LTE", "PDF", "APK", "AAB", "EXE",
+            "URL", "URI", "API", "SDK", "CLI", "GUI", "IDE", "SSH", "FTP", "SFTP", "SQL",
+            "HTML", "HTTP", "HTTPS", "XML", "CSV", "TSV", "PNG", "JPG", "JPEG", "SVG",
+            "AAC", "OGG", "MKV", "WAV", "FLAC", "RAR", "CPU", "GPU", "SSD", "HDD", "NVME",
+            "HDMI", "VGA", "DPI", "PPI", "FPS", "RGB", "HDR", "FHD", "UHD", "QHD", "LCD", "LED",
+            "BIOS", "UEFI", "IMEI", "SSID", "UUID", "RCS", "USSD", "VOIP", "TLS", "SSL", "AES", "RSA", "SHA",
+            "OCR", "RTL", "LTR", "FAQ", "ATM", "VIP", "CEO", "CTO", "CFO", "DIY", "ETA", "FYI", "IMO", "ASAP",
+        )
         private val SPECIAL_LOWER_ACRONYMS = setOf(
             "ir", "ui", "ux", "tv", "pc", "os", "txt", "pdf", "exe", "rar",
-            "apk", "png", "jpg", "jpeg", "gif", "svg", "ogg", "mkv",
+            "apk", "aab", "png", "jpg", "jpeg", "svg", "ogg", "mkv",
             "csv", "tsv", "dll", "sys", "cmd", "py", "kt", "js", "ts",
-            "css", "html", "xml", "json", "docx", "xlsx", "pptx",
-            "url", "api", "usb", "cpu", "gpu", "ssd", "hdd", "vpn",
-            "dns", "ssh", "ftp", "sql", "nvda", "tts", "sapi", "bios", "uefi",
+            "css", "html", "xml", "docx", "xlsx", "pptx",
+            "url", "uri", "api", "sdk", "cli", "gui", "ide",
+            "usb", "cpu", "gpu", "ssd", "hdd", "nvme", "hdmi",
+            "vpn", "dns", "ssh", "ftp", "sftp", "sql", "otp", "puk",
+            "nfc", "gps", "lte", "imei", "ssid", "uuid", "bios", "uefi",
         )
-        private val BUILTIN_EN_OVERRIDES = mapOf(
-            "unigram" to "j ˈuː n ɪ ɡ ɹ æ m",
-            "ailin" to "ˈɑː j l ɪ n",
-            "telegram" to "t ˈɛ l ɪ ɡ ɹ æ m",
-            "whatsapp" to "w ˈʌ t s æ p",
-            "youtube" to "j ˈuː t uː b",
-            "instagram" to "ˈɪ n s t ə ɡ ɹ æ m",
-            "chatgpt" to "tʃ ˈæ t dʒ ˌiː p ˌiː t ˈiː",
-            "openai" to "ˈoʊ p ə n ˌeɪ ˈaɪ",
-            "gemini" to "dʒ ˈɛ m ɪ n aɪ",
-            "github" to "ɡ ˈɪ t h ʌ b",
-            "wifi" to "w ˈaɪ f aɪ",
-            "nvda" to "ˈɛ n v ˈiː d ˈiː ˈeɪ",
-            "sapi" to "s ˈæ p i",
+        private val COMMON_UPPERCASE_WORDS = setOf(
+            "save", "cancel", "open", "close", "back", "next", "done", "exit", "play", "pause",
+            "stop", "edit", "copy", "paste", "cut", "send", "read", "find", "help", "info",
+            "home", "menu", "list", "view", "note", "notes", "file", "files", "chat", "chats",
+            "call", "calls", "user", "name", "date", "time", "wait", "more", "less", "like",
+            "pass", "fail", "fast", "slow", "high", "low", "dark", "light", "mode", "auto",
+            "full", "free", "safe", "good", "real", "live", "sync", "test", "text", "true",
+            "false", "null", "void", "main", "start", "reset", "clear", "apply", "allow",
+            "deny", "skip", "retry", "update", "delete", "remove", "create", "select", "search",
+            "share", "reply", "mute", "unmute", "lock", "unlock", "login", "logout", "online",
+            "offline", "active", "error", "warn", "warning", "success", "failed", "loading",
+            "ready", "android", "windows", "linux", "english", "persian", "ailin", "talkback",
+            "setting", "settings", "volume", "speed", "pitch", "voice", "sound", "audio",
+            "video", "photo", "image", "screen", "button", "apps", "maps", "docs", "mail",
+            "gmail", "data", "plus", "mini", "lite", "max", "pro", "card", "bank", "cash",
+            "book", "gift", "shop", "cart", "deal", "sale", "cool", "nice", "love", "ring",
+            "type", "zoom", "crop", "scan", "wall", "tabs", "icon", "logo", "font", "size",
+            "item", "page", "post", "link", "sort", "hide", "show", "turn", "join", "wipe",
+            "swap", "drop", "drag", "hold", "push", "pull", "feed", "tags", "poll", "quiz",
+            "game", "team", "room", "zone", "plan", "paid", "sign", "form", "song", "clip",
+            "shot", "blur", "glow", "warm", "pure", "care", "news", "work", "jobs", "tips",
+            "top", "new", "add", "off", "yes", "not", "and", "for", "the", "you", "all",
+            "in", "on", "at", "to", "of", "by", "my", "we", "he", "me", "up", "go", "do",
+            "so", "no", "or", "as", "is", "be", "an", "if", "it",
         )
         private val ONES = listOf(
             "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
@@ -57,7 +83,9 @@ class AvaEnglishPhonemizer(
         private val TENS = listOf("", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
 
         private fun intToEnWords(numStr: String): List<String> {
-            if (numStr.length > 6) return numStr.mapNotNull { it.digitToIntOrNull()?.let { d -> ONES[d] } }
+            if (numStr.length > 6 || (numStr.length > 1 && numStr.startsWith("0"))) {
+                return numStr.mapNotNull { it.digitToIntOrNull()?.let { d -> ONES[d] } }
+            }
             val n = numStr.toIntOrNull() ?: return emptyList()
             if (n < 20) return listOf(ONES[n])
             if (n < 100) {
@@ -145,6 +173,15 @@ class AvaEnglishPhonemizer(
             }
             return out.joinToString(" ")
         }
+    }
+
+    private fun lookupOverride(low: String): String? {
+        AilinEnDictionary.WORDS[low]?.let { return it }
+        if (low.endsWith("'s") && low.length > 2) {
+            val base = low.dropLast(2)
+            AilinEnDictionary.WORDS[base]?.let { return "$it z" }
+        }
+        return null
     }
 
     private fun ipaToUnits(ipaStr: String): List<Pair<String, Int>> {
@@ -264,8 +301,9 @@ class AvaEnglishPhonemizer(
         val hasVowel = w.any { it in "AEIOUaeiouYy" }
         val allUpper = w.isNotEmpty() && w.all { it in 'A'..'Z' }
         if (w in SPECIAL_ACRONYMS || low in SPECIAL_LOWER_ACRONYMS) return true
-        if (w.length in 2..4 && !hasVowel) return true
-        if (w.length in 3..5 && allUpper && !lexicon.containsKey(low)) return true
+        if (w.length in 2..5 && !hasVowel && w.none { it.isDigit() }) return true
+        if (low in COMMON_UPPERCASE_WORDS) return false
+        if (allUpper && w.length in 3..5 && lexicon.isNotEmpty() && !lexicon.containsKey(low)) return true
         return false
     }
 
@@ -296,8 +334,13 @@ class AvaEnglishPhonemizer(
                 if (ch.isWhitespace()) continue
                 if (ch.isDigit()) {
                     for (dw in intToEnWords(ch.toString())) {
-                        val u = ipaToUnits(lexicon[dw] ?: ruleFallback(dw))
-                        if (u.isNotEmpty()) words.add(u)
+                        val es = if (espeakFn != null) espeakPhraseWords(dw) else emptyList()
+                        if (es.isNotEmpty()) {
+                            words.addAll(es)
+                        } else {
+                            val u = ipaToUnits(lexicon[dw] ?: ruleFallback(dw))
+                            if (u.isNotEmpty()) words.add(u)
+                        }
                     }
                 } else if (ch.isLetter() && ch.code < 128) {
                     val letterIpa = EN_LETTERS[ch.lowercaseChar()] ?: continue
@@ -311,7 +354,9 @@ class AvaEnglishPhonemizer(
         val rawParts = mutableListOf<String>()
         for (tok in span.split(WHITESPACE_RE)) {
             if (tok.isEmpty()) continue
-            if (tok.lowercase() in BUILTIN_EN_OVERRIDES) {
+            val lowTok = tok.lowercase()
+            val baseTok = if (lowTok.endsWith("'s") && lowTok.length > 2) lowTok.dropLast(2) else lowTok
+            if (lowTok in AilinEnDictionary.WORDS || baseTok in AilinEnDictionary.WORDS || tok.any { it.isDigit() }) {
                 rawParts.add(tok)
             } else {
                 rawParts.add(CAMEL_RE.replace(tok, "$1 $2"))
@@ -337,37 +382,83 @@ class AvaEnglishPhonemizer(
             espeakRun.clear()
         }
 
-        for (match in WORD_RE.findAll(spaced)) {
-            val w = match.value
+        fun emitDigits(numStr: String) {
+            val enNums = intToEnWords(numStr)
+            if (espeakFn != null) {
+                espeakRun.addAll(enNums)
+                return
+            }
+            for (dw in enNums) {
+                val u = ipaToUnits(lexicon[dw] ?: ruleFallback(dw))
+                if (u.isNotEmpty()) words.add(u)
+            }
+        }
+
+        fun emitLetters(text: String) {
+            flushEspeakRun()
+            val acronymUnits = mutableListOf<Pair<String, Int>>()
+            for (ch in text.lowercase()) {
+                val letterIpa = EN_LETTERS[ch] ?: continue
+                acronymUnits.addAll(ipaToUnits(letterIpa))
+            }
+            if (acronymUnits.isNotEmpty()) words.add(acronymUnits)
+        }
+
+        fun processToken(w: String) {
+            if (w.isEmpty()) return
             if (w.all { it.isDigit() }) {
-                flushEspeakRun()
-                for (dw in intToEnWords(w)) {
-                    val u = ipaToUnits(lexicon[dw] ?: ruleFallback(dw))
-                    if (u.isNotEmpty()) words.add(u)
-                }
-                continue
+                emitDigits(w)
+                return
             }
             val low = w.lowercase()
-            val ov = BUILTIN_EN_OVERRIDES[low]
+            val ov = lookupOverride(low)
             if (ov != null) {
                 flushEspeakRun()
                 val u = ipaToUnits(ov)
                 if (u.isNotEmpty()) words.add(u)
-                continue
+                return
+            }
+            if ('-' in w) {
+                for (sub in w.split('-')) {
+                    if (sub.isNotEmpty()) processToken(sub)
+                }
+                return
+            }
+            if (ORDINAL_RE.matches(low) && espeakFn != null) {
+                espeakRun.add(low)
+                return
+            }
+            if (w.any { it.isDigit() } && w.any { it.isLetter() }) {
+                for (partMatch in MIXED_PART_RE.findAll(w)) {
+                    val p = partMatch.value
+                    when {
+                        p.all { it.isDigit() } -> emitDigits(p)
+                        p.length == 1 -> emitLetters(p)
+                        else -> {
+                            val expanded = if (p.lowercase() in AilinEnDictionary.WORDS) {
+                                p
+                            } else {
+                                CAMEL_RE.replace(p, "$1 $2")
+                            }
+                            if (' ' in expanded) {
+                                for (sub in expanded.split(' ')) {
+                                    if (sub.isNotEmpty()) processToken(sub)
+                                }
+                            } else {
+                                processToken(expanded)
+                            }
+                        }
+                    }
+                }
+                return
             }
             if (isAcronymToken(w, low)) {
-                flushEspeakRun()
-                val acronymUnits = mutableListOf<Pair<String, Int>>()
-                for (ch in low) {
-                    val letterIpa = EN_LETTERS[ch] ?: continue
-                    acronymUnits.addAll(ipaToUnits(letterIpa))
-                }
-                if (acronymUnits.isNotEmpty()) words.add(acronymUnits)
-                continue
+                emitLetters(low)
+                return
             }
             if (espeakFn != null) {
-                // Known uppercase words (SAVE, CANCEL, IT, US) -> lowercase so eSpeak speaks instead of spelling
-                if (w.all { it in 'A'..'Z' } && lexicon.containsKey(low)) {
+                val allUpper = w.all { it in 'A'..'Z' }
+                if (allUpper) {
                     espeakRun.add(low)
                 } else {
                     espeakRun.add(w)
@@ -376,6 +467,10 @@ class AvaEnglishPhonemizer(
                 val u = lexiconOrFallbackWord(low)
                 if (u.isNotEmpty()) words.add(u)
             }
+        }
+
+        for (match in WORD_RE.findAll(spaced)) {
+            processToken(match.value)
         }
 
         flushEspeakRun()

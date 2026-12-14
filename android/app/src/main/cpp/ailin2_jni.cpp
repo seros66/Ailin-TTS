@@ -64,8 +64,8 @@ Java_ir_seros_ailin2_engine_Ailin2Native_nativeEspeakIpa(
 }
 
 JNIEXPORT jfloatArray JNICALL
-Java_ir_seros_ailin2_engine_Ailin2Native_nativeCleanSpan(
-    JNIEnv* env, jclass, jfloatArray samples, jint sampleRate, jboolean isEn
+Java_ir_seros_ailin2_engine_Ailin2Native_nativeCleanSpanProfile(
+    JNIEnv* env, jclass, jfloatArray samples, jint sampleRate, jboolean isEn, jint profile
 ) {
     if (!samples) return env->NewFloatArray(0);
     jsize len = env->GetArrayLength(samples);
@@ -76,7 +76,7 @@ Java_ir_seros_ailin2_engine_Ailin2Native_nativeCleanSpan(
 
     int outStart = 0;
     int outLen = len;
-    ailin2_clean_span(buf.data(), len, sampleRate, isEn ? 1 : 0, &outStart, &outLen);
+    ailin2_clean_span_profile(buf.data(), len, sampleRate, isEn ? 1 : 0, profile, &outStart, &outLen);
     if (outLen <= 0 || outStart < 0 || outStart + outLen > len) {
         return env->NewFloatArray(0);
     }
@@ -87,11 +87,18 @@ Java_ir_seros_ailin2_engine_Ailin2Native_nativeCleanSpan(
     return out;
 }
 
+JNIEXPORT jfloatArray JNICALL
+Java_ir_seros_ailin2_engine_Ailin2Native_nativeCleanSpan(
+    JNIEnv* env, jclass clazz, jfloatArray samples, jint sampleRate, jboolean isEn
+) {
+    return Java_ir_seros_ailin2_engine_Ailin2Native_nativeCleanSpanProfile(env, clazz, samples, sampleRate, isEn, 0);
+}
+
 JNIEXPORT jbyteArray JNICALL
-Java_ir_seros_ailin2_engine_Ailin2Native_nativeMasterStereoPcm16(
+Java_ir_seros_ailin2_engine_Ailin2Native_nativeMasterStereoPcm16Profile(
     JNIEnv* env, jclass,
     jfloatArray monoSamples, jint sampleRate,
-    jfloat speed, jfloat pitch, jfloat volume, jboolean isCharMode
+    jfloat speed, jfloat pitch, jfloat volume, jboolean isCharMode, jint profile
 ) {
     if (!monoSamples) return env->NewByteArray(0);
     jsize len = env->GetArrayLength(monoSamples);
@@ -103,8 +110,8 @@ Java_ir_seros_ailin2_engine_Ailin2Native_nativeMasterStereoPcm16(
     int maxFrames = ailin2_master_max_frames(len, speed, pitch);
     if (maxFrames <= 0) return env->NewByteArray(0);
     std::vector<int16_t> pcm(static_cast<size_t>(maxFrames) * 2);
-    int outFrames = ailin2_master_stereo_pcm16(
-        buf.data(), len, sampleRate, speed, pitch, volume, isCharMode ? 1 : 0,
+    int outFrames = ailin2_master_stereo_pcm16_profile(
+        buf.data(), len, sampleRate, speed, pitch, volume, isCharMode ? 1 : 0, profile,
         pcm.data(), maxFrames
     );
     if (outFrames <= 0) return env->NewByteArray(0);
@@ -115,6 +122,17 @@ Java_ir_seros_ailin2_engine_Ailin2Native_nativeMasterStereoPcm16(
         env->SetByteArrayRegion(out, 0, nBytes, reinterpret_cast<const jbyte*>(pcm.data()));
     }
     return out;
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_ir_seros_ailin2_engine_Ailin2Native_nativeMasterStereoPcm16(
+    JNIEnv* env, jclass clazz,
+    jfloatArray monoSamples, jint sampleRate,
+    jfloat speed, jfloat pitch, jfloat volume, jboolean isCharMode
+) {
+    return Java_ir_seros_ailin2_engine_Ailin2Native_nativeMasterStereoPcm16Profile(
+        env, clazz, monoSamples, sampleRate, speed, pitch, volume, isCharMode, 0
+    );
 }
 
 } // extern "C"
